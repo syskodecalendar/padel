@@ -1,7 +1,8 @@
-# Padel Club — Render backend for the existing Lovable app
+# Padel Club — admin dashboard and mobile API on Render
 
 This copy deploys the Express API to Render's **native Node.js runtime**, using a
-**new Render PostgreSQL database**. Docker is not required for this deployment.
+**new Render PostgreSQL database**. The full admin dashboard is served at `/admin/`
+on the same service. Docker is not required for this deployment.
 The original live website and its database are separate from this staging setup.
 
 Your existing Lovable interface will use these APIs for accounts and bookings.
@@ -43,19 +44,20 @@ Connect the private GitHub repository in **New > Web Service**.
 | Runtime / Language | **Node** |
 | Root Directory | Leave blank (repository root) |
 | Build Command | `npm ci --include=dev && npm run render:build` |
-| Pre-Deploy Command | `npm run render:migrate` |
-| Start Command | `npm run render:start` |
+| Pre-Deploy Command | Leave empty on the Free plan |
+| Start Command | `npm run render:migrate && npm run render:start` |
 | Health Check Path | `/health` |
 | Node version | Environment variable `NODE_VERSION=24.24.0` |
 
-Choose a paid Web Service plan supporting a persistent disk and pre-deploy commands.
-This repository currently stores uploads on disk, so attach a persistent disk at
-**`/var/data`**, and set `UPLOAD_ROOT_DIR=/var/data/uploads`.
-No database or upload directory is created on your Windows machine by this route.
+Choose the **Free** Web Service plan for this client demo. Set
+`UPLOAD_ROOT_DIR=/tmp/padel-uploads`; no disk is required. Accounts and bookings
+are stored in the separate PostgreSQL database and survive web-service restarts.
+Uploaded image files are temporary and can disappear after restart/redeploy/sleep.
+Free Render Postgres expires after 30 days, so use this for the client demonstration.
+The API may take about a minute to wake after 15 minutes of inactivity.
 
-Render's ordinary service filesystem is ephemeral. Without persistent storage,
-uploaded files would be lost on redeploy/restart. An object-storage integration
-would be an alternative future change; it has not been added here.
+For durable uploads later, attach a paid persistent disk at `/var/data` and change
+`UPLOAD_ROOT_DIR` to `/var/data/uploads`, or add external object storage.
 
 ## 4. Add environment variables in Render
 
@@ -73,7 +75,7 @@ Use `.env.render.example` as the checklist. Set these before the first deploymen
 | `JWT_REGISTRATION_SECRET` | A third new random secret |
 | `FRONTEND_URL` | Exact Lovable preview origin shown below |
 | `COOKIE_SECURE` | `true` |
-| `UPLOAD_ROOT_DIR` | `/var/data/uploads` |
+| `UPLOAD_ROOT_DIR` | `/tmp/padel-uploads` for the Free demo |
 | `BOOTSTRAP_ADMIN_EMAIL` | Your chosen staging admin email |
 | `BOOTSTRAP_ADMIN_PASSWORD` | Your unique password, at least 16 characters |
 | `BOOTSTRAP_ADMIN_NAME` | Your chosen admin display name |
@@ -91,7 +93,8 @@ When the app is published, append its **actual** published origin, comma-separat
 with no trailing slash. The suggested `padel-tour-club.lovable.app` URL has not been
 confirmed, so it is not enabled in this package.
 
-Render supplies `RENDER_EXTERNAL_URL`; startup uses it for `API_PUBLIC_BASE_URL` and
+Render supplies `RENDER_EXTERNAL_URL`; startup also allows this exact origin for
+admin cookie-authenticated API requests. It uses the URL for `API_PUBLIC_BASE_URL` and
 `API_PUBLIC_URL`. For a custom API domain, set both explicitly to the new HTTPS API
 origin, without a trailing slash. Let Render provide `PORT`.
 
@@ -106,21 +109,35 @@ Do not paste database passwords, JWT secrets or shared admin passwords into Lova
 
 ## 5. First deployment
 
-The build generates Prisma Client. Pre-deploy applies the complete independent
-database baseline. Startup creates the new staging club, demo courts/equipment,
+The build generates Prisma Client and builds the existing admin UI under `/admin/`.
+The start command applies the independent baseline before starting the service.
+Startup creates the new staging club, demo courts/equipment,
 and **only your chosen admin account**. It creates no shared customer/demo login.
 On later starts it retains database edits, accounts, bookings and the admin password.
 Changing `BOOTSTRAP_ADMIN_PASSWORD` later does not reset an existing admin account;
-use the normal password-change/reset API.
+use the normal password-change/reset API. Freshly bootstrapped owner accounts have
+financial, export and audit report scopes. Existing accounts retain their current
+permissions; adjust those through Admin Management if needed.
 
 If the first startup is interrupted, it can retry an incomplete initial seed if no
 customer data/bookings exist. It refuses to seed over an unmarked populated database.
 The original, incomplete production migration history is retained for reference;
 Render uses `apps/api/prisma/standalone/migrations` instead.
 
-Open `https://YOUR_API_SERVICE.onrender.com/health` after deployment. The real
-service URL comes from your Render dashboard; this package has not been deployed
-to your account.
+After deployment, open **`https://YOUR_API_SERVICE.onrender.com/admin/`**.
+The service root `/` also redirects there. Log in with your chosen
+`BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`.
+
+The panel includes Dashboard, Members, Bookings, Schedule, Courts, Payments,
+Equipment, Offers, Reports, Notifications and Settings. Accounts and bookings
+created via the mobile API load from the same database; refresh the panel to see
+new activity. Cash-on-arrival payments appear pending until staff confirms payment.
+
+The health check remains `https://YOUR_API_SERVICE.onrender.com/health`, and mobile
+uses `/api/mobile/v1`. Both the admin UI and API share the same origin, so no separate
+frontend service, VITE_API_URL variable, or third-party browser cookie is required.
+The real service URL comes from your Render dashboard. Changes on a feature branch
+need to be merged into the branch configured in Render, then redeployed.
 
 For new customer signup/reset emails, configure a **new staging Mailgun credential**
 and sender domain. Until configured, the inherited email service prints OTPs/emails
@@ -148,31 +165,25 @@ account and booking features. Leave tournaments and any existing tournament
 authentication/data links unchanged; their migration and cross-system identity
 mapping are deferred.
 
-## Existing admin panel (optional)
+## Admin dashboard build and routing
 
-The original React admin panel is included. To host it on Render as a Static Site:
+`render:build` bundles the real admin UI with `VITE_API_URL=/api`,
+`VITE_USE_MOCK_DATA=false` and asset/router base `/admin/`. Those values are forced
+by the build command for this combined deployment. Deep links such as
+`/admin/bookings` and `/admin/reports/revenue` support browser refresh.
 
-| Setting | Value |
-| --- | --- |
-| Root Directory | Repository root |
-| Build Command | `npm ci --include=dev && npm run build -w padel-club-admin` |
-| Publish Directory | `apps/Admin Panel/dist` |
-| Environment | `VITE_API_URL=https://YOUR_API_SERVICE.onrender.com/api` |
-| Environment | `VITE_USE_MOCK_DATA=false` |
-| Rewrite | `/*` to `/index.html`, action Rewrite |
-
-Add its actual origin to the API's `FRONTEND_URL`. Use the chosen staging admin
-credentials there. The admin panel uses cookie auth; for reliable cross-site
-cookies, host admin and API under sibling HTTPS subdomains on a domain you control
-(for example, `staging-admin.example.com` and `staging-api.example.com`). The
-Lovable app's bearer-token API does not depend on those admin cookies.
+The dashboard and all its data endpoints still require normal admin authentication.
+Unauthenticated visitors get the login page; serving the frontend bundle does not
+expose the protected API data. Unknown `/api/*` paths remain JSON 404 responses.
 
 ## Validation and future changes
 
 Run `npm run test:render` for configuration guards. Native build, fresh database
 migration, bootstrap, authenticated HTTP calls and restart preservation were tested
-against PostgreSQL 17 in the workspace. An actual Render deployment and a change
-to your Lovable source have not been performed. Read `docs/RENDER_VALIDATION.md`.
+against PostgreSQL 17 in the workspace. Dashboard HTML/assets, admin cookie login, and shared mobile/admin data were tested
+through HTTP against a fresh staging database. Browser launch is blocked by the
+workspace sandbox, so visual review is pending on the deployed Render URL.
+An actual Render deployment and a change to your Lovable source have not been performed. Read `docs/RENDER_VALIDATION.md`.
 
 Future schema changes need reviewed migrations in the standalone history, as well
 as an updated canonical `prisma/schema.prisma`. Do not edit an applied baseline.

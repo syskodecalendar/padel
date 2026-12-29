@@ -11,7 +11,7 @@ import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
 
 /** Served from `public/login logo.png` (encode space for reliable loading). */
-const LOGIN_LOGO_SRC = '/login%20logo.png';
+const LOGIN_LOGO_SRC = `${import.meta.env.BASE_URL}login%20logo.png`;
 
 /** Same hero asset as the member-facing auth panel (indoor padel court at dusk). */
 const LOGIN_HERO_IMAGE =

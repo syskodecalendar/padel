@@ -38,6 +38,7 @@ import { notFoundHandler } from "./middleware/notFoundHandler.js";
 import { MAX_UPLOAD_JSON_BODY, maxUploadMegabytes } from "./utils/uploadLimits.js";
 import mobileRoutes from "./routes/mobileRoutes.js";
 import { mobileTransport } from "./middleware/mobileTransport.js";
+import { mountAdminFrontend } from "./adminFrontend.js";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -144,6 +145,8 @@ app.use("/api/partner-enquiries", partnerEnquiryRoutes);
 app.use("/api/about-facilities", aboutFacilityRoutes);
 app.use("/api/files", fileRoutes);
 app.use("/api/admin", adminBootstrapRoutes);
+
+if (process.env.APP_PROFILE === "render-staging") mountAdminFrontend(app);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

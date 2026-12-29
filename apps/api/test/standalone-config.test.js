@@ -16,6 +16,10 @@ test("Render defaults public URLs without loading a local env file", () => {
   applyStandaloneDefaults(env);
   assert.equal(env.API_PUBLIC_BASE_URL, env.RENDER_EXTERNAL_URL);
   assert.equal(env.API_PUBLIC_URL, env.RENDER_EXTERNAL_URL);
+  assert.ok(env.FRONTEND_URL.split(",").includes(env.RENDER_EXTERNAL_URL));
+  assert.ok(env.FRONTEND_URL.split(",").includes("https://padel-demo.lovable.app"));
+  applyStandaloneDefaults(env);
+  assert.equal(env.FRONTEND_URL.split(",").filter(origin => origin === env.RENDER_EXTERNAL_URL).length, 1);
   assert.doesNotThrow(() => verifyStandaloneConfiguration(env));
 });
 test("Render guard rejects accidental live DB name, weak secrets, wildcard origins and live payments", () => {
