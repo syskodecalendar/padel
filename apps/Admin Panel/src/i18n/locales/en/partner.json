@@ -1,0 +1,17 @@
+{
+  "title": "Partner Enquiries",
+  "subtitle": "Sponsorship and partnership requests submitted from the public site.",
+  "totalEnquiries": "Total Enquiries",
+  "new": "New",
+  "contacted": "Contacted",
+  "rejected": "Rejected",
+  "searchPlaceholder": "Search by name, company or email…",
+  "viewEnquiry": "View enquiry",
+  "emptyNoneTitle": "No enquiries yet",
+  "emptyNoneDescription": "Submissions from the sponsorship form will appear here.",
+  "emptyNoMatchTitle": "No enquiries found",
+  "emptyNoMatchDescription": "No partner enquiries match your current search or filters.",
+  "adminNotes": "Admin Notes",
+  "saveChanges": "Save Changes",
+  "toastUpdated": "Enquiry updated"
+}

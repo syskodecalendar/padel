@@ -1,0 +1,19 @@
+name: padel-club-local
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: padel_local
+      POSTGRES_PASSWORD: ${PADEL_LOCAL_DB_PASSWORD:?Run npm run local:configure first}
+      POSTGRES_DB: padel_club_local_dev
+    ports:
+      - "127.0.0.1:54329:5432"
+    volumes:
+      - padel_local_database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U padel_local -d padel_club_local_dev"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+volumes:
+  padel_local_database:

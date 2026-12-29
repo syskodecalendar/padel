@@ -1,0 +1,25 @@
+# Dependencies and generated clients
+node_modules/
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Runtime/build artifacts
+dist/
+build/
+coverage/
+*.log
+logs/
+
+# Prisma
+prisma/dev.db*
+prisma/*.db*
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

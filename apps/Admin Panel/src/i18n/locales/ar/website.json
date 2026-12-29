@@ -1,0 +1,15 @@
+{
+  "title": "محتوى الموقع",
+  "subtitle": "إدارة بطاقات المرافق المعروضة على صفحة من نحن العامة.",
+  "addFacility": "إضافة مرفق",
+  "listSummary": "{{count}} مرفق · الترتيب يطابق صفحة من نحن العامة",
+  "emptyTitle": "لا توجد بطاقات مرافق بعد",
+  "emptyDescription": "أضف خزائن ومقهى ومرافق أخرى للزوار على صفحة من نحن.",
+  "addNewFacility": "إضافة مرفق جديد",
+  "editFacility": "تعديل المرفق",
+  "fieldTitle": "العنوان",
+  "fieldDescription": "الوصف",
+  "fieldPhoto": "الصورة",
+  "published": "منشور على صفحة من نحن",
+  "deleteConfirm": "إزالة \"{{title}}\" من صفحة من نحن؟"
+}

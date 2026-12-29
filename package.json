@@ -1,0 +1,45 @@
+{
+  "name": "padel-club-management",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "padel-tour-club"
+  ],
+  "scripts": {
+    "dev:admin": "npm run dev -w \"padel-club-admin\"",
+    "dev:api": "npm run dev -w apps/api",
+    "dev:marketing": "npm run dev -w apps/padel-pro-management-os",
+    "dev:admin:mock": "cross-env VITE_USE_MOCK_DATA=true npm run dev -w \"padel-club-admin\"",
+    "dev:marketing:mock": "cross-env VITE_USE_MOCK_DATA=true npm run dev -w apps/padel-pro-management-os",
+    "dev:ui-signoff": "concurrently -n admin,marketing -c green,magenta \"npm run dev:admin:mock\" \"npm run dev:marketing:mock\"",
+    "dev:customer": "npm run dev -w padel-tour-club",
+    "dev:all": "concurrently -n api,admin,marketing -c cyan,green,magenta \"npm run dev:api\" \"npm run dev:admin\" \"npm run dev:marketing\"",
+    "build": "npm run build -w padel-club-admin && npm run build -w apps/api && npm run build -w apps/padel-pro-management-os",
+    "build:production": "npm run build",
+    "build:all": "npm run build -w \"padel-club-admin\" && npm run build -w apps/api && npm run build -w apps/padel-pro-management-os && npm run build -w padel-tour-club",
+    "lint": "npm run lint -w \"padel-club-admin\" && npm run lint -w apps/api && npm run lint -w apps/padel-pro-management-os && npm run lint -w padel-tour-club",
+    "local:configure": "node scripts/local-configure.mjs",
+    "local:db:up": "node scripts/local-database.mjs up",
+    "local:db:stop": "node scripts/local-database.mjs stop",
+    "local:db:init": "node scripts/local-database.mjs init",
+    "local:setup": "npm run local:configure && npm run local:db:up && npm run local:db:init",
+    "local:start": "concurrently -k -n api,admin,website -c cyan,green,magenta \"npm run dev:api\" \"npm run dev -w padel-club-admin -- --host 127.0.0.1 --port 5173 --strictPort\" \"npm run dev -w apps/padel-pro-management-os -- --host 127.0.0.1 --port 5174 --strictPort\"",
+    "test:mobile": "node scripts/local-tests.mjs",
+    "local:smoke": "node scripts/local-smoke.mjs",
+    "render:build": "node scripts/render-build.mjs",
+    "render:migrate": "node scripts/render-migrate.mjs",
+    "render:start": "node scripts/render-start.mjs",
+    "test:render": "node --test apps/api/test/standalone-config.test.js"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "cross-env": "^10.1.0"
+  },
+  "allowScripts": {
+    "@prisma/client@6.19.3": true,
+    "@prisma/engines@6.19.3": true,
+    "prisma@6.19.3": true
+  }
+}

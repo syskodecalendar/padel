@@ -1,0 +1,49 @@
+{
+  "groups": {
+    "overview": "Overview",
+    "operations": "Operations",
+    "people": "People",
+    "commerce": "Commerce",
+    "growth": "Growth",
+    "insights": "Insights",
+    "system": "System"
+  },
+  "items": {
+    "dashboard": "Dashboard",
+    "courts": "Courts",
+    "schedule": "Schedule",
+    "bookings": "Bookings",
+    "userManagement": "User Management",
+    "adminManagement": "Admin Management",
+    "payments": "Payments",
+    "addonsEquipment": "Add-ons & Equipment",
+    "partnerEnquiries": "Partner Enquiries",
+    "offerManagement": "Offer Management",
+    "websiteContent": "Website Content",
+    "reports": "Reports",
+    "notifications": "Notifications",
+    "account": "Account",
+    "settings": "Settings"
+  },
+  "reports": {
+    "hub": "Hub",
+    "bookings": "Booking reports",
+    "bookingsShort": "Bookings",
+    "revenue": "Revenue",
+    "payments": "Payments",
+    "utilization": "Court utilization",
+    "utilizationShort": "Utilization",
+    "offers": "Offer usage",
+    "offersShort": "Offers",
+    "customers": "Customers",
+    "operations": "Operations",
+    "audit": "Audit logs",
+    "auditShort": "Audit"
+  },
+  "searchPlaceholder": "Search bookings, members, courts...",
+  "signOut": "Sign out",
+  "signOutTitle": "Sign out",
+  "notifications": "Notifications",
+  "breadcrumbReports": "Reports",
+  "breadcrumbSettings": "Settings"
+}

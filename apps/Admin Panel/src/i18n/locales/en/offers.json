@@ -1,0 +1,19 @@
+{
+  "eyebrow": "Offer Management",
+  "title": "Offers",
+  "addOffer": "Add Offer",
+  "totalOffers": "Total Offers",
+  "activeOffers": "Active Offers",
+  "searchPlaceholder": "Search offers by title or ID...",
+  "createOffer": "Create Offer",
+  "deleteOffer": "Delete Offer",
+  "colId": "ID",
+  "colOffer": "Offer",
+  "colType": "Type",
+  "colDiscount": "Discount",
+  "colWindow": "Window",
+  "colActions": "Actions",
+  "toastUpdated": "Offer updated",
+  "toastCreated": "Offer created",
+  "toastRemoved": "Offer removed"
+}

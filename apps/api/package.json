@@ -1,0 +1,45 @@
+{
+  "name": "@padel/api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "build": "node -e \"console.log('API build step completed')\"",
+    "test": "node --test test/*.test.js",
+    "lint": "node -e \"console.log('No lint configured for api')\"",
+    "prisma:generate": "prisma generate",
+    "prisma:migrate": "prisma migrate dev",
+    "prisma:seed": "node prisma/seed.js",
+    "prisma:seed:courts": "node prisma/scripts/seed-indoor-courts.js",
+    "prisma:seed:equipment": "node prisma/scripts/seed-equipment-addons.js",
+    "prisma:seed:facilities": "node prisma/scripts/seed-about-facilities.js",
+    "prisma:upsert:admin": "node prisma/scripts/upsert-primary-admin.js",
+    "prisma:download:court-images": "node prisma/scripts/download-court-images.js",
+    "prisma:clean:courts": "node prisma/scripts/delete-all-courts.js",
+    "prisma:reset:courts": "node prisma/scripts/delete-all-courts.js && node prisma/scripts/seed-indoor-courts.js",
+    "test:eazy-credentials": "node scripts/test-eazy-mpgs-credentials.mjs"
+  },
+  "dependencies": {
+    "@padel/shared-types": "*",
+    "@prisma/client": "^6.7.0",
+    "bcryptjs": "^2.4.3",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "csv-stringify": "^6.5.2",
+    "dotenv": "^16.4.5",
+    "exceljs": "^4.4.0",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.4.1",
+    "form-data": "^4.0.5",
+    "jsonwebtoken": "^9.0.2",
+    "mailgun.js": "^11.1.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "prisma": "^6.7.0",
+    "supertest": "^7.1.1"
+  }
+}

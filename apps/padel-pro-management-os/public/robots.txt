@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+
+Disallow: /booking-history
+Disallow: /settings

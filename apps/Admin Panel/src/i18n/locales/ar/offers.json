@@ -1,0 +1,19 @@
+{
+  "eyebrow": "إدارة العروض",
+  "title": "العروض",
+  "addOffer": "إضافة عرض",
+  "totalOffers": "إجمالي العروض",
+  "activeOffers": "العروض النشطة",
+  "searchPlaceholder": "ابحث في العروض بالعنوان أو الرقم...",
+  "createOffer": "إنشاء عرض",
+  "deleteOffer": "حذف العرض",
+  "colId": "الرقم",
+  "colOffer": "العرض",
+  "colType": "النوع",
+  "colDiscount": "الخصم",
+  "colWindow": "الفترة",
+  "colActions": "إجراءات",
+  "toastUpdated": "تم تحديث العرض",
+  "toastCreated": "تم إنشاء العرض",
+  "toastRemoved": "تمت إزالة العرض"
+}

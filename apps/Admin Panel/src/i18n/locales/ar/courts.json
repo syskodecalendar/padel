@@ -1,0 +1,20 @@
+{
+  "eyebrow": "إدارة المرافق",
+  "title": "الملاعب والفترات",
+  "active": "{{count}} نشط",
+  "inactive": "{{count}} غير نشط",
+  "total": "{{count}} ملعب إجمالاً",
+  "addCourt": "إضافة ملعب",
+  "searchPlaceholder": "ابحث في الملاعب...",
+  "emptyTitle": "لا توجد ملاعب",
+  "emptyDescription": "جرّب تعديل البحث أو أضف ملعباً جديداً.",
+  "details": "التفاصيل",
+  "editCourt": "تعديل الملعب",
+  "addNewCourt": "إضافة ملعب جديد",
+  "saveCourt": "حفظ الملعب",
+  "deleteCourt": "حذف الملعب",
+  "deleteConfirm": "هل أنت متأكد من حذف \"{{name}}\"؟ لا يمكن التراجع عن هذا الإجراء.",
+  "toastUpdated": "تم تحديث الملعب",
+  "toastAdded": "تمت إضافة الملعب",
+  "toastDeleted": "تم حذف الملعب"
+}

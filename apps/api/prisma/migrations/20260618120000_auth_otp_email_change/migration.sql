@@ -1,0 +1,1 @@
+ALTER TYPE "AuthOtpPurpose" ADD VALUE 'EMAIL_CHANGE';

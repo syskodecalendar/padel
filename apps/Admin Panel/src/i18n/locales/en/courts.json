@@ -1,0 +1,20 @@
+{
+  "eyebrow": "Facility Management",
+  "title": "Courts & Slots",
+  "active": "{{count}} Active",
+  "inactive": "{{count}} Inactive",
+  "total": "{{count}} courts total",
+  "addCourt": "Add Court",
+  "searchPlaceholder": "Search courts...",
+  "emptyTitle": "No courts found",
+  "emptyDescription": "Try adjusting your search or add a new court.",
+  "details": "Details",
+  "editCourt": "Edit Court",
+  "addNewCourt": "Add New Court",
+  "saveCourt": "Save Court",
+  "deleteCourt": "Delete Court",
+  "deleteConfirm": "Are you sure you want to delete \"{{name}}\"? This action cannot be undone.",
+  "toastUpdated": "Court updated",
+  "toastAdded": "Court added",
+  "toastDeleted": "Court deleted"
+}

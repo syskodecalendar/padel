@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800" fill="none">
+  <rect width="1200" height="800" fill="#E5E7EB"/>
+  <rect x="24" y="24" width="1152" height="752" rx="24" fill="#D1D5DB" stroke="#9CA3AF" stroke-width="4" stroke-dasharray="14 10"/>
+  <path d="M120 620L340 430L520 560L720 360L920 520L1080 340V700H120V620Z" fill="#9CA3AF"/>
+  <circle cx="350" cy="270" r="70" fill="#F3F4F6"/>
+  <text x="600" y="410" text-anchor="middle" fill="#374151" font-family="Arial, sans-serif" font-size="52" font-weight="700">IMAGE PLACEHOLDER</text>
+  <text x="600" y="462" text-anchor="middle" fill="#6B7280" font-family="Arial, sans-serif" font-size="30">Replace with final design asset</text>
+</svg>

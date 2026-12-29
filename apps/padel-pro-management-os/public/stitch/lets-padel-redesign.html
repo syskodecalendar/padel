@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;800;900&amp;family=Lexend:wght@400;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "on-error": "#690005",
+                        "secondary-container": "#264191",
+                        "secondary-fixed": "#dce1ff",
+                        "background": "#101415",
+                        "surface-tint": "#fabd00",
+                        "primary-fixed-dim": "#fabd00",
+                        "on-secondary-fixed": "#00164e",
+                        "outline": "#9c8f78",
+                        "on-error-container": "#ffdad6",
+                        "secondary-fixed-dim": "#b6c4ff",
+                        "tertiary-fixed-dim": "#bec6e0",
+                        "surface-container-high": "#272a2c",
+                        "tertiary": "#e0e6ff",
+                        "on-tertiary": "#283044",
+                        "surface-container": "#1d2022",
+                        "on-background": "#e0e3e5",
+                        "error-container": "#93000a",
+                        "inverse-on-surface": "#2d3133",
+                        "on-primary": "#3f2e00",
+                        "surface-container-lowest": "#0b0f10",
+                        "secondary": "#b6c4ff",
+                        "on-tertiary-fixed-variant": "#3f465c",
+                        "on-secondary-fixed-variant": "#264191",
+                        "on-primary-fixed-variant": "#5b4300",
+                        "surface-container-low": "#191c1e",
+                        "surface-dim": "#101415",
+                        "tertiary-container": "#c3cae4",
+                        "outline-variant": "#4f4632",
+                        "on-tertiary-fixed": "#131b2e",
+                        "on-surface": "#e0e3e5",
+                        "primary": "#ffe4af",
+                        "surface-bright": "#363a3b",
+                        "tertiary-fixed": "#dae2fd",
+                        "error": "#ffb4ab",
+                        "primary-fixed": "#ffdf9e",
+                        "surface": "#101415",
+                        "surface-container-highest": "#323537",
+                        "on-surface-variant": "#d4c5ab",
+                        "inverse-primary": "#785900",
+                        "on-secondary-container": "#9db2ff",
+                        "surface-variant": "#323537",
+                        "on-primary-fixed": "#261a00",
+                        "primary-container": "#ffc107",
+                        "inverse-surface": "#e0e3e5",
+                        "on-tertiary-container": "#4d556b",
+                        "on-secondary": "#05297a",
+                        "on-primary-container": "#6d5100"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "1rem",
+                        "lg": "2rem",
+                        "xl": "3rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "gutter": "24px",
+                        "container-max": "1280px",
+                        "unit": "8px",
+                        "margin-desktop": "64px",
+                        "margin-mobile": "16px"
+                    },
+                    "fontFamily": {
+                        "body-md": ["Lexend"],
+                        "label-bold": ["Lexend"],
+                        "body-lg": ["Lexend"],
+                        "headline-lg": ["Inter"],
+                        "display-xl": ["Inter"],
+                        "headline-md": ["Inter"]
+                    },
+                    "fontSize": {
+                        "body-md": ["16px", {"lineHeight": "1.5", "fontWeight": "400"}],
+                        "label-bold": ["14px", {"lineHeight": "1.0", "fontWeight": "600"}],
+                        "body-lg": ["18px", {"lineHeight": "1.6", "fontWeight": "400"}],
+                        "headline-lg": ["48px", {"lineHeight": "1.1", "letterSpacing": "-0.02em", "fontWeight": "800"}],
+                        "display-xl": ["80px", {"lineHeight": "1.0", "letterSpacing": "-0.04em", "fontWeight": "900"}],
+                        "headline-md": ["32px", {"lineHeight": "1.2", "fontWeight": "700"}]
+                    }
+                },
+            },
+        }
+    </script>
+<style>
+        .padel-grid-pattern {
+            background-image: radial-gradient(circle at 2px 2px, rgba(250, 189, 0, 0.05) 1px, transparent 0);
+            background-size: 40px 40px;
+        }
+        .hero-clip {
+            clip-path: polygon(0 0, 100% 0, 100% 90%, 0% 100%);
+        }
+        .text-glow-yellow {
+            text-shadow: 0 0 20px rgba(250, 189, 0, 0.4);
+        }
+    </style>
+</head>
+<body class="bg-background text-on-background font-body-md selection:bg-primary-container selection:text-on-primary-container">
+<!-- TopNavBar -->
+<header class="fixed top-0 left-0 right-0 z-50 bg-slate-950/90 backdrop-blur-md border-b border-white/10">
+<nav class="flex justify-between items-center w-full px-8 py-6 max-w-7xl mx-auto">
+<div class="text-2xl font-black italic tracking-tighter text-yellow-400">LET'S PADEL</div>
+<div class="hidden md:flex items-center space-x-10">
+<a class="font-inter uppercase tracking-widest font-bold text-sm text-yellow-400 border-b-2 border-yellow-400 pb-1 hover:scale-105 transition-all" href="#">Home</a>
+<a class="font-inter uppercase tracking-widest font-bold text-sm text-white/80 hover:text-yellow-400 hover:scale-105 transition-all" href="#">About Us</a>
+<a class="font-inter uppercase tracking-widest font-bold text-sm text-white/80 hover:text-yellow-400 hover:scale-105 transition-all" href="#">Booking</a>
+<a class="font-inter uppercase tracking-widest font-bold text-sm text-white/80 hover:text-yellow-400 hover:scale-105 transition-all" href="#">Contact</a>
+</div>
+<div class="flex items-center space-x-6">
+<button class="material-symbols-outlined text-white/80 hover:text-yellow-400 transition-colors" data-icon="shopping_cart">shopping_cart</button>
+<div class="hidden md:flex items-center space-x-4">
+<button class="font-inter uppercase tracking-widest font-bold text-sm text-white/80 hover:text-yellow-400 transition-all">Login</button>
+<div class="w-10 h-10 rounded-full overflow-hidden border-2 border-yellow-400">
+<img alt="User avatar" data-alt="Professional headshot of a sporty man in high-quality athletic wear with a focused but friendly expression, soft studio lighting" src="https://lh3.googleusercontent.com/aida-public/AB6AXuC4zrOlP9vVu9xX3WlMJHs5RTjU8eeUcAlbby551PNyXPV1yo5jGu13XFfx4zxN35kqbE7-lT-vlf4FY-9Z6LskkDR5n0cUjhi0NQ-uezN8CBUHYaS1wnIPs8qBIHDhveHA4DcAhVI0X9eg2OpiyC1NOVI5MfECGTxTSzpHyQ7YoBE4UljlBFZaPdJFR-KaLylmiNhJOv004_AriZLCw-HuxyVfm49mRtRLXd7kq2fwH3bfYTuYo19pMxx3Uk4lXVIAhKIbrUtYL64"/>
+</div>
+</div>
+<button class="md:hidden material-symbols-outlined text-white" data-icon="menu">menu</button>
+</div>
+</nav>
+</header>
+<main>
+<!-- Hero Section -->
+<section class="relative min-h-screen flex items-center justify-center overflow-hidden hero-clip">
+<div class="absolute inset-0 z-0">
+<img alt="Padel Hero" class="w-full h-full object-cover" data-alt="Wide angle shot of a modern blue padel court with bright stadium lighting at night, sharp lines and cinematic atmosphere" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDvWPY3NvsBzOD1MH20LHbb1xjcRvS-VGs5OC4O7ST3vQzYVpwq7ywd-sHCGj0STTecw4EcQT2Zvigkd_uDO_TiwcEueD33jDA-TRiytMOVZxAxeufmDecR-LgmKWtTrRq4s67t1-T8wY1jYvGpPyCnqv03iK3pRs1feBHUYFgmV0iSLE0ZxB9fGXC0OmKPkv4_hywtIVMH1wnq4HdQyG-9Lydi7m6601SXwhafRqy-IKiKitxHjoDy-KFikOPAvY56u-Bk018goSc"/>
+<div class="absolute inset-0 bg-gradient-to-t from-background via-background/40 to-transparent"></div>
+</div>
+<div class="relative z-10 text-center px-4 max-w-5xl">
+<h2 class="font-label-bold text-label-bold text-yellow-400 tracking-[0.4em] uppercase mb-6 block">Premium Padel Experience</h2>
+<h1 class="font-display-xl text-display-xl md:text-[120px] text-white italic text-glow-yellow mb-10 leading-none">
+                    LET'S PADEL
+                </h1>
+<div class="flex flex-col md:flex-row items-center justify-center gap-6">
+<button class="px-10 py-5 bg-primary-container text-on-primary-container rounded-full font-label-bold text-label-bold uppercase tracking-widest hover:scale-105 transition-transform">
+                        Book a Court
+                    </button>
+<button class="px-10 py-5 border-2 border-white text-white rounded-full font-label-bold text-label-bold uppercase tracking-widest hover:bg-white hover:text-background transition-all">
+                        View Schedule
+                    </button>
+</div>
+</div>
+<div class="absolute bottom-20 left-1/2 -translate-x-1/2 animate-bounce">
+<span class="material-symbols-outlined text-white/50 text-4xl" data-icon="expand_more">expand_more</span>
+</div>
+</section>
+<!-- About Us Section -->
+<section class="py-32 px-8 max-w-7xl mx-auto">
+<div class="grid md:grid-cols-2 gap-20 items-center">
+<div class="relative">
+<div class="absolute -top-10 -left-10 w-40 h-40 border-l-4 border-t-4 border-yellow-400 opacity-30"></div>
+<img alt="About Padel" class="rounded-lg shadow-2xl relative z-10 grayscale hover:grayscale-0 transition-all duration-700" data-alt="Action shot of two players high-fiving on a padel court, showing high energy and a friendly social competitive atmosphere" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBLsIVU40YJnWsx9UCU2kVJ0DcU-1ojIudUeVToVWVVuqDrldHqXOznTSOU3ZGoIkGpAugwpY3Jq_ZZ9A8jsSousrk2b2-_RMwRG8WJu1XUy4uN7YZIMg0wZA03aEsYsI_xWBpo29X73RFs7thpI40sB6GaA0nlM1wrx6fkdQYSgIll0X0KW9kI4rGGNIiA1UhqA1lRrmKSdkyDjgLBIgzkt2-rM5SjnPLULozIDGKsJkFsRLaJsUi9UvRI9i7UYdLw8VyUUD7AA48"/>
+<div class="absolute -bottom-6 -right-6 bg-primary-container p-8 rounded-lg z-20 hidden md:block">
+<span class="font-headline-lg text-headline-lg text-on-primary-container block">15+</span>
+<span class="font-label-bold text-label-bold text-on-primary-container/80 uppercase">Premium Courts</span>
+</div>
+</div>
+<div class="space-y-8">
+<div class="inline-block px-4 py-1 bg-secondary-container/30 border border-secondary/20 rounded-full">
+<span class="text-secondary font-label-bold text-label-bold uppercase tracking-tighter">The Club Experience</span>
+</div>
+<h3 class="font-headline-lg text-headline-lg text-white">Cultivating a Community of <span class="text-yellow-400">Champions</span>.</h3>
+<p class="font-body-lg text-body-lg text-on-surface-variant max-w-lg">
+                        At Let's Padel, we provide more than just courts. We offer a friendly, vibrant environment where sportsmanship and social connection meet. Our facility is equipped with top-tier gear and expert coaching to elevate your game.
+                    </p>
+<div class="pt-4">
+<button class="group flex items-center space-x-3 font-label-bold text-label-bold text-yellow-400 uppercase tracking-widest">
+<span>Read More</span>
+<span class="material-symbols-outlined group-hover:translate-x-2 transition-transform" data-icon="arrow_forward">arrow_forward</span>
+</button>
+</div>
+</div>
+</div>
+</section>
+<!-- Scoreboard Ticker (Special Component) -->
+<div class="bg-surface-container-highest py-6 border-y border-white/5 overflow-hidden whitespace-nowrap">
+<div class="flex items-center space-x-12 animate-[scroll_30s_linear_infinite]">
+<div class="flex items-center space-x-4">
+<span class="text-yellow-400 font-black italic">LIVE MATCH</span>
+<span class="text-white font-mono text-xl">S. MARTINEZ 6 4 6</span>
+<span class="text-slate-500 font-mono text-xl">VS</span>
+<span class="text-white font-mono text-xl">D. GOMEZ 4 6 2</span>
+</div>
+<div class="w-2 h-2 bg-yellow-400 rounded-full"></div>
+<div class="flex items-center space-x-4">
+<span class="text-yellow-400 font-black italic">NEXT UP</span>
+<span class="text-white font-mono text-xl">PRO CLINIC - 18:00</span>
+</div>
+<div class="w-2 h-2 bg-yellow-400 rounded-full"></div>
+<div class="flex items-center space-x-4">
+<span class="text-yellow-400 font-black italic">AVAILABILITY</span>
+<span class="text-white font-mono text-xl">COURT 4, 7, 12 OPEN</span>
+</div>
+</div>
+</div>
+<!-- What is Padel Section -->
+<section class="relative py-32 bg-slate-950 overflow-hidden padel-grid-pattern">
+<!-- Decorative geometric shapes modernized -->
+<div class="absolute top-0 right-0 w-1/3 h-full bg-primary/5 -skew-x-12 translate-x-1/2"></div>
+<div class="px-8 max-w-7xl mx-auto relative z-10">
+<div class="text-center mb-20">
+<h2 class="font-headline-lg text-headline-lg text-white mb-4">THE SPORT OF THE <span class="italic text-yellow-400">FUTURE</span></h2>
+<div class="h-1 w-24 bg-yellow-400 mx-auto"></div>
+</div>
+<div class="grid md:grid-cols-3 gap-8">
+<!-- Feature Cards -->
+<div class="bg-surface-container p-10 rounded-lg border border-white/5 hover:border-yellow-400/50 transition-all group">
+<span class="material-symbols-outlined text-yellow-400 text-5xl mb-6 block" data-icon="psychology">psychology</span>
+<h4 class="font-headline-md text-headline-md text-white mb-4">Strategic Play</h4>
+<p class="font-body-md text-body-md text-on-surface-variant">Padel is a mix between tennis and squash, played in doubles where the walls are your best teammates.</p>
+</div>
+<div class="bg-surface-container p-10 rounded-lg border border-white/5 hover:border-yellow-400/50 transition-all">
+<span class="material-symbols-outlined text-yellow-400 text-5xl mb-6 block" data-icon="groups">groups</span>
+<h4 class="font-headline-md text-headline-md text-white mb-4">Social Energy</h4>
+<p class="font-body-md text-body-md text-on-surface-variant">The smaller court size encourages conversation and intense rallies, making it the most social racquet sport.</p>
+</div>
+<div class="bg-surface-container p-10 rounded-lg border border-white/5 hover:border-yellow-400/50 transition-all">
+<span class="material-symbols-outlined text-yellow-400 text-5xl mb-6 block" data-icon="bolt">bolt</span>
+<h4 class="font-headline-md text-headline-md text-white mb-4">Fast Paced</h4>
+<p class="font-body-md text-body-md text-on-surface-variant">Easy to learn but hard to master. You'll be playing competitive rallies within your very first hour.</p>
+</div>
+</div>
+<div class="mt-20 text-center">
+<button class="px-12 py-5 border-2 border-yellow-400 text-yellow-400 rounded-full font-label-bold text-label-bold uppercase tracking-[0.2em] hover:bg-yellow-400 hover:text-black transition-all">
+                        Explore Rules &amp; Gear
+                    </button>
+</div>
+</div>
+</section>
+<!-- Dynamic CTA -->
+<section class="py-24 px-8">
+<div class="max-w-7xl mx-auto bg-primary-container rounded-xl p-12 md:p-24 flex flex-col md:flex-row justify-between items-center relative overflow-hidden">
+<div class="absolute inset-0 opacity-10">
+<img alt="CTA Background" class="w-full h-full object-cover" data-alt="Abstract close-up of a padel racket texture with carbon fiber patterns and neon accents" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBRsHKiQm0z003rR8r6Fl-i-TtZ8Ou31yI1FYcNuAfkngqzbd_-zR2afrwHVe6hP6r0kwb-tbiz-5xwxDTfbAKnAlOlRmA9RMTgDcuXcr1X6mXKBrc7kJp32t_ex9Kdpsw-GCD2k7_AXQ_BiHMufhWaAICWgO7VpnkzMYEo3nbyoAUco0IcmdLYCMklkq_YwErZEpCsw2d34zXYJHJ8PCrKpz13-9duSLH3-YOnJZ8z0WOpGXSe3ff1XyFuwKjphArwyxMhSTPCNz8"/>
+</div>
+<div class="relative z-10 mb-10 md:mb-0">
+<h2 class="font-headline-lg text-headline-lg text-on-primary-container mb-4">READY TO SERVE?</h2>
+<p class="font-body-lg text-body-lg text-on-primary-container/80 max-w-md">Join over 2,000 active players and start your journey today at the city's premier padel destination.</p>
+</div>
+<button class="relative z-10 px-12 py-6 bg-black text-white rounded-full font-label-bold text-label-bold uppercase tracking-widest shadow-2xl hover:scale-110 transition-transform">
+                    Start Your Membership
+                </button>
+</div>
+</section>
+</main>
+<!-- Footer -->
+<footer class="bg-slate-950 border-t border-white/10 full-width py-12 mt-20">
+<div class="flex flex-col md:flex-row justify-between items-center px-8 max-w-7xl mx-auto space-y-4 md:space-y-0">
+<div class="text-xl font-black italic text-yellow-400">LET'S PADEL</div>
+<div class="flex flex-wrap justify-center gap-8">
+<a class="font-inter text-xs tracking-tight uppercase text-slate-500 hover:text-white transition-colors" href="#">Privacy Policy</a>
+<a class="font-inter text-xs tracking-tight uppercase text-slate-500 hover:text-white transition-colors" href="#">Terms of Service</a>
+<a class="font-inter text-xs tracking-tight uppercase text-slate-500 hover:text-white transition-colors" href="#">FAQ</a>
+<a class="font-inter text-xs tracking-tight uppercase text-slate-500 hover:text-white transition-colors" href="#">Support</a>
+</div>
+<div class="font-inter text-xs tracking-tight uppercase text-slate-500">
+                © 2024 LET'S PADEL. UNLEASH THE POWER.
+            </div>
+</div>
+</footer>
+<!-- FAB (Contextual for Booking) -->
+<button class="fixed bottom-8 right-8 w-16 h-16 bg-yellow-400 text-black rounded-full shadow-2xl flex items-center justify-center hover:scale-110 active:scale-95 transition-transform z-50">
+<span class="material-symbols-outlined text-3xl" data-icon="calendar_today" data-weight="fill" style="font-variation-settings: 'FILL' 1;">calendar_today</span>
+</button>
+</body></html>

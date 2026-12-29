@@ -1,0 +1,49 @@
+{
+  "groups": {
+    "overview": "نظرة عامة",
+    "operations": "العمليات",
+    "people": "الأشخاص",
+    "commerce": "التجارة",
+    "growth": "النمو",
+    "insights": "الرؤى",
+    "system": "النظام"
+  },
+  "items": {
+    "dashboard": "لوحة التحكم",
+    "courts": "الملاعب",
+    "schedule": "الجدول",
+    "bookings": "الحجوزات",
+    "userManagement": "إدارة المستخدمين",
+    "adminManagement": "إدارة المسؤولين",
+    "payments": "المدفوعات",
+    "addonsEquipment": "الإضافات والمعدات",
+    "partnerEnquiries": "استفسارات الشركاء",
+    "offerManagement": "إدارة العروض",
+    "websiteContent": "محتوى الموقع",
+    "reports": "التقارير",
+    "notifications": "الإشعارات",
+    "account": "الحساب",
+    "settings": "الإعدادات"
+  },
+  "reports": {
+    "hub": "المركز",
+    "bookings": "تقارير الحجوزات",
+    "bookingsShort": "الحجوزات",
+    "revenue": "الإيرادات",
+    "payments": "المدفوعات",
+    "utilization": "استخدام الملاعب",
+    "utilizationShort": "الاستخدام",
+    "offers": "استخدام العروض",
+    "offersShort": "العروض",
+    "customers": "العملاء",
+    "operations": "العمليات",
+    "audit": "سجلات التدقيق",
+    "auditShort": "التدقيق"
+  },
+  "searchPlaceholder": "ابحث في الحجوزات والأعضاء والملاعب...",
+  "signOut": "تسجيل الخروج",
+  "signOutTitle": "تسجيل الخروج",
+  "notifications": "الإشعارات",
+  "breadcrumbReports": "التقارير",
+  "breadcrumbSettings": "الإعدادات"
+}

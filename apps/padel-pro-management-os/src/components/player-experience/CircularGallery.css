@@ -1,0 +1,11 @@
+.circular-gallery {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.circular-gallery canvas {
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+}

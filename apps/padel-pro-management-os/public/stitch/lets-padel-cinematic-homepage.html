@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>PADEL ELITE | Premium Sports Club</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&amp;family=Lexend:wght@300;400;600&amp;family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            "colors": {
+                    "tertiary": "#e0e6ff",
+                    "tertiary-container": "#c3cae4",
+                    "on-secondary-container": "#9db2ff",
+                    "on-primary-fixed-variant": "#5b4300",
+                    "on-primary-container": "#6d5100",
+                    "secondary-fixed-dim": "#b6c4ff",
+                    "surface-container": "#1d2022",
+                    "on-tertiary-container": "#4d556b",
+                    "inverse-on-surface": "#2d3133",
+                    "on-primary-fixed": "#261a00",
+                    "surface-container-high": "#272a2c",
+                    "primary-container": "#ffc107",
+                    "on-error-container": "#ffdad6",
+                    "primary-fixed-dim": "#fabd00",
+                    "surface-dim": "#101415",
+                    "on-tertiary-fixed": "#131b2e",
+                    "surface-container-highest": "#323537",
+                    "secondary": "#b6c4ff",
+                    "error-container": "#93000a",
+                    "on-surface": "#e0e3e5",
+                    "outline": "#9c8f78",
+                    "surface-variant": "#323537",
+                    "surface-tint": "#fabd00",
+                    "primary-fixed": "#ffdf9e",
+                    "on-background": "#e0e3e5",
+                    "error": "#ffb4ab",
+                    "on-secondary-fixed": "#00164e",
+                    "background": "#101415",
+                    "surface-bright": "#363a3b",
+                    "on-secondary-fixed-variant": "#264191",
+                    "on-primary": "#3f2e00",
+                    "inverse-primary": "#785900",
+                    "on-error": "#690005",
+                    "tertiary-fixed": "#dae2fd",
+                    "on-surface-variant": "#d4c5ab",
+                    "tertiary-fixed-dim": "#bec6e0",
+                    "secondary-fixed": "#dce1ff",
+                    "inverse-surface": "#e0e3e5",
+                    "surface": "#101415",
+                    "secondary-container": "#264191",
+                    "on-tertiary": "#283044",
+                    "on-tertiary-fixed-variant": "#3f465c",
+                    "on-secondary": "#05297a",
+                    "primary": "#ffe4af",
+                    "outline-variant": "#4f4632",
+                    "surface-container-lowest": "#0b0f10"
+            },
+            "borderRadius": {
+                    "DEFAULT": "1rem",
+                    "lg": "2rem",
+                    "xl": "3rem",
+                    "full": "9999px"
+            },
+            "spacing": {
+                    "margin-desktop": "64px",
+                    "unit": "8px",
+                    "gutter": "24px",
+                    "margin-mobile": "16px",
+                    "container-max": "1280px"
+            },
+            "fontFamily": {
+                    "body-lg": ["Lexend"],
+                    "headline-md": ["Inter"],
+                    "headline-lg": ["Inter"],
+                    "label-bold": ["Lexend"],
+                    "body-md": ["Lexend"],
+                    "display-xl": ["Inter"]
+            },
+            "fontSize": {
+                    "body-lg": ["18px", {"lineHeight": "1.6", "fontWeight": "400"}],
+                    "headline-md": ["32px", {"lineHeight": "1.2", "fontWeight": "700"}],
+                    "headline-lg": ["48px", {"lineHeight": "1.1", "letterSpacing": "-0.02em", "fontWeight": "800"}],
+                    "label-bold": ["14px", {"lineHeight": "1.0", "fontWeight": "600"}],
+                    "body-md": ["16px", {"lineHeight": "1.5", "fontWeight": "400"}],
+                    "display-xl": ["80px", {"lineHeight": "1.0", "letterSpacing": "-0.04em", "fontWeight": "900"}]
+            }
+          },
+        },
+      }
+    </script>
+<style>
+        .glass-card {
+            background: rgba(255, 255, 255, 0.03);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+        }
+    </style>
+</head>
+<body class="bg-background text-on-background font-body-md overflow-x-hidden">
+<!-- Top Navigation Shell -->
+<header class="fixed top-0 w-full z-[100] bg-slate-900/60 backdrop-blur-xl border-b border-white/10 shadow-2xl shadow-blue-900/20">
+<nav class="flex justify-between items-center max-w-7xl mx-auto px-6 h-20">
+<div class="text-2xl font-black italic tracking-tighter text-primary-container">PADEL ELITE</div>
+<div class="hidden md:flex gap-8 font-inter tracking-tight uppercase font-bold text-xs">
+<a class="text-primary-container border-b-2 border-primary-container pb-1 hover:text-primary-container transition-all duration-300" href="#">Courts</a>
+<a class="text-white/80 hover:text-primary-container transition-all duration-300" href="#">Academy</a>
+<a class="text-white/80 hover:text-primary-container transition-all duration-300" href="#">Tournaments</a>
+<a class="text-white/80 hover:text-primary-container transition-all duration-300" href="#">Membership</a>
+</div>
+<div class="flex items-center gap-6">
+<button class="bg-primary-container text-on-primary-container px-6 py-2 rounded-full font-bold uppercase text-xs active:scale-95 transition-transform">Book Now</button>
+<span class="material-symbols-outlined text-white/80 cursor-pointer" data-icon="account_circle">account_circle</span>
+</div>
+</nav>
+</header>
+<!-- Hero Section -->
+<section class="relative h-screen w-full flex items-center overflow-hidden">
+<div class="absolute inset-0 z-0">
+<div class="absolute inset-0 bg-gradient-to-r from-black via-black/60 to-transparent z-10"></div>
+<img alt="Elite Padel Action" class="w-full h-full object-cover grayscale-[20%] brightness-75" data-alt="cinematic slow motion shot of a professional padel player hitting a powerful smash on a high-end indoor court with dramatic lighting" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAQLF6wIAnLgGDTSjSgZxQEWBDEdLh48BE9XFJ8WiwDf0P92YYE-kL209JRTQ5aAhjkdS5DNQsk8jQEBVKVPyGoMe8_l5VUpfGjlrZveNKj7Ix6ET6qCGpXDi2nbMJ_Zldp7WKQZ8_sMjxC3BURQvKaZPb4rW1H9LRJ1-P9YVmaNHaQ5-p62KO3BlPAGMYNwgP-BxoKrV9GuKnXbGWpwYpFDOIRwWPrWvA5QiIkRbSxiCUcPPjt10zD5LlgyiWbclgr-Bfx1Z9Bw3U"/>
+</div>
+<div class="relative z-20 max-w-7xl mx-auto px-8 w-full">
+<div class="max-w-2xl">
+<h1 class="font-display-xl text-display-xl text-white mb-6 uppercase">Play Beyond <br/><span class="text-primary-container">Limits</span></h1>
+<p class="font-body-lg text-body-lg text-white/70 mb-10 max-w-lg">Premium courts. Elite experience. Book your game today and join the world's fastest-growing social sport.</p>
+<div class="flex flex-wrap gap-4">
+<button class="bg-primary-container text-on-primary-container px-8 py-4 rounded-full font-bold uppercase tracking-wider hover:scale-105 transition-transform shadow-lg shadow-primary-container/20">Book a Court</button>
+<button class="border-2 border-white text-white px-8 py-4 rounded-full font-bold uppercase tracking-wider hover:bg-white hover:text-black transition-all">Explore Club</button>
+</div>
+</div>
+</div>
+<div class="absolute bottom-10 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-2 opacity-50">
+<span class="text-xs uppercase tracking-widest text-white">Scroll</span>
+<div class="w-[1px] h-12 bg-gradient-to-b from-white to-transparent"></div>
+</div>
+</section>
+<!-- About Section -->
+<section class="py-32 max-w-7xl mx-auto px-8">
+<div class="grid grid-cols-1 md:grid-cols-2 gap-16 items-center">
+<div class="relative order-2 md:order-1">
+<div class="glass-card p-12 rounded-lg relative z-10">
+<h2 class="font-headline-lg text-headline-lg text-white mb-6">Premium Padel Experience</h2>
+<p class="font-body-md text-body-md text-white/60 mb-8">Elevate your game in a facility designed for champions. From our world-class WPT courts to our bespoke recovery lounge, every detail at Padel Elite is engineered for the ultimate athlete.</p>
+<button class="flex items-center gap-3 text-primary-container font-bold uppercase tracking-widest group">
+                        Discover Our Club
+                        <span class="material-symbols-outlined group-hover:translate-x-2 transition-transform" data-icon="arrow_forward">arrow_forward</span>
+</button>
+</div>
+<div class="absolute -top-10 -left-10 w-40 h-40 bg-primary-container/10 blur-[100px] rounded-full"></div>
+</div>
+<div class="relative h-[600px] rounded-lg overflow-hidden order-1 md:order-2 shadow-2xl">
+<div class="absolute inset-0 bg-slate-900/20 mix-blend-multiply"></div>
+<img alt="Premium Padel Court" class="w-full h-full object-cover" data-alt="high-end luxury padel club interior with modern architecture, blue courts, and glass walls with dramatic lighting" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAlJOA7Nduw33tfuSW2oEUj0iZ41gaFnswM76R3WlPsVCuzE1on3mcrucdWT_XGl0msl-rk7mWwQFW6v2biGB2BPetuveoZm2ZBF1dcmM3bAYJyF_xmL_0-eOO-dhxMvgBeWeBazpikHMz7-A2uIbKj-P7AyKq1AL-ycI0oEWoJhVtZxgvQrus0oTgqGbJdAxHmrtcbJVl4df45N7kkvPUhf228BE31JzwYjn6D3gofImRtBfjvwyyPz_zfZhHIz3H2zPttGB3IL3c"/>
+</div>
+</div>
+</section>
+<!-- Why Choose Us -->
+<section class="py-32 bg-surface-container-low">
+<div class="max-w-7xl mx-auto px-8">
+<div class="text-center mb-20">
+<h2 class="font-headline-lg text-headline-lg text-white mb-4 uppercase">Why Padel Elite</h2>
+<div class="h-1 w-20 bg-primary-container mx-auto"></div>
+</div>
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
+<!-- Card 1 -->
+<div class="group bg-surface-container-high p-8 rounded-lg hover:shadow-2xl hover:shadow-primary-container/5 transition-all duration-500 hover:-translate-y-2 border border-white/5">
+<div class="w-16 h-16 rounded-full bg-primary-container/10 flex items-center justify-center mb-6 text-primary-container group-hover:bg-primary-container group-hover:text-black transition-colors">
+<span class="material-symbols-outlined text-3xl" data-icon="sports_tennis">sports_tennis</span>
+</div>
+<h3 class="text-xl font-bold text-white mb-3">Professional Courts</h3>
+<p class="text-white/50 text-sm">Official WPT-grade panoramic courts with premium Mondo turf for peak performance.</p>
+</div>
+<!-- Card 2 -->
+<div class="group bg-surface-container-high p-8 rounded-lg hover:shadow-2xl hover:shadow-primary-container/5 transition-all duration-500 hover:-translate-y-2 border border-white/5">
+<div class="w-16 h-16 rounded-full bg-primary-container/10 flex items-center justify-center mb-6 text-primary-container group-hover:bg-primary-container group-hover:text-black transition-colors">
+<span class="material-symbols-outlined text-3xl" data-icon="model_training">model_training</span>
+</div>
+<h3 class="text-xl font-bold text-white mb-3">Expert Coaching</h3>
+<p class="text-white/50 text-sm">Certified international trainers available for private and group sessions of all levels.</p>
+</div>
+<!-- Card 3 -->
+<div class="group bg-surface-container-high p-8 rounded-lg hover:shadow-2xl hover:shadow-primary-container/5 transition-all duration-500 hover:-translate-y-2 border border-white/5">
+<div class="w-16 h-16 rounded-full bg-primary-container/10 flex items-center justify-center mb-6 text-primary-container group-hover:bg-primary-container group-hover:text-black transition-colors">
+<span class="material-symbols-outlined text-3xl" data-icon="shopping_bag">shopping_bag</span>
+</div>
+<h3 class="text-xl font-bold text-white mb-3">Premium Equipment</h3>
+<p class="text-white/50 text-sm">On-site pro shop featuring the latest rackets and gear from top global brands.</p>
+</div>
+<!-- Card 4 -->
+<div class="group bg-surface-container-high p-8 rounded-lg hover:shadow-2xl hover:shadow-primary-container/5 transition-all duration-500 hover:-translate-y-2 border border-white/5">
+<div class="w-16 h-16 rounded-full bg-primary-container/10 flex items-center justify-center mb-6 text-primary-container group-hover:bg-primary-container group-hover:text-black transition-colors">
+<span class="material-symbols-outlined text-3xl" data-icon="groups">groups</span>
+</div>
+<h3 class="text-xl font-bold text-white mb-3">Friendly Community</h3>
+<p class="text-white/50 text-sm">A vibrant community of sport enthusiasts with regular social mixers and events.</p>
+</div>
+</div>
+</div>
+</section>
+<!-- What is Padel & Stats -->
+<section class="py-32 relative overflow-hidden">
+<div class="max-w-7xl mx-auto px-8 relative z-10">
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-24 items-center">
+<div>
+<span class="text-primary-container font-bold uppercase tracking-widest text-sm mb-4 block">The Sport</span>
+<h2 class="font-headline-lg text-headline-lg text-white mb-12">Beyond The Game</h2>
+<div class="space-y-10">
+<div class="flex gap-6">
+<span class="material-symbols-outlined text-primary-container text-4xl" data-icon="bolt">bolt</span>
+<div>
+<h4 class="text-xl font-bold text-white mb-2">Fast-paced</h4>
+<p class="text-white/50">Dynamic rallies and quick transitions that keep you constantly engaged.</p>
+</div>
+</div>
+<div class="flex gap-6">
+<span class="material-symbols-outlined text-primary-container text-4xl" data-icon="school">school</span>
+<div>
+<h4 class="text-xl font-bold text-white mb-2">Easy to learn</h4>
+<p class="text-white/50">Master the basics in minutes. Padel is accessible for all ages and fitness levels.</p>
+</div>
+</div>
+<div class="flex gap-6">
+<span class="material-symbols-outlined text-primary-container text-4xl" data-icon="celebration">celebration</span>
+<div>
+<h4 class="text-xl font-bold text-white mb-2">Social &amp; fun</h4>
+<p class="text-white/50">Always played in doubles, it’s the perfect blend of sport and socialization.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="grid grid-cols-1 gap-6">
+<div class="bg-slate-900/40 p-12 rounded-lg border-l-4 border-primary-container">
+<div class="text-6xl font-black text-white mb-2">20M+</div>
+<div class="text-primary-container font-bold uppercase tracking-widest text-sm">Active Players</div>
+</div>
+<div class="bg-slate-900/40 p-12 rounded-lg border-l-4 border-white/20">
+<div class="text-6xl font-black text-white mb-2">30+</div>
+<div class="text-white/40 font-bold uppercase tracking-widest text-sm">Countries Worldwide</div>
+</div>
+<div class="bg-primary-container p-12 rounded-lg">
+<div class="text-slate-950 font-black text-2xl uppercase italic leading-tight">Fastest growing sport in the world</div>
+</div>
+</div>
+</div>
+</div>
+<div class="absolute -right-20 bottom-0 opacity-10">
+<h1 class="text-[300px] font-black italic tracking-tighter select-none">PADEL</h1>
+</div>
+</section>
+<!-- Scoreboard Ticker (Special Component) -->
+<div class="bg-primary-container py-4 overflow-hidden border-y border-black/10">
+<div class="flex whitespace-nowrap animate-marquee">
+<div class="flex gap-12 items-center mx-12">
+<span class="font-mono text-slate-950 font-bold">LIVE MATCH: GALA/LEBRON vs NAVARRO/CHINGOTTO [6-4, 3-2]</span>
+<span class="w-2 h-2 rounded-full bg-slate-950"></span>
+<span class="font-mono text-slate-950 font-bold">OPEN REGISTRATION: ELITE SUMMER TOURNAMENT</span>
+<span class="w-2 h-2 rounded-full bg-slate-950"></span>
+<span class="font-mono text-slate-950 font-bold">COURT 4: AVAILABLE IN 15 MINS</span>
+<span class="w-2 h-2 rounded-full bg-slate-950"></span>
+<span class="font-mono text-slate-950 font-bold">CLUB EVENT: FRIDAY NIGHT MIXER AT 19:00</span>
+</div>
+<!-- Repeat for seamless scroll -->
+<div class="flex gap-12 items-center mx-12">
+<span class="font-mono text-slate-950 font-bold">LIVE MATCH: GALA/LEBRON vs NAVARRO/CHINGOTTO [6-4, 3-2]</span>
+<span class="w-2 h-2 rounded-full bg-slate-950"></span>
+<span class="font-mono text-slate-950 font-bold">OPEN REGISTRATION: ELITE SUMMER TOURNAMENT</span>
+<span class="w-2 h-2 rounded-full bg-slate-950"></span>
+<span class="font-mono text-slate-950 font-bold">COURT 4: AVAILABLE IN 15 MINS</span>
+<span class="w-2 h-2 rounded-full bg-slate-950"></span>
+<span class="font-mono text-slate-950 font-bold">CLUB EVENT: FRIDAY NIGHT MIXER AT 19:00</span>
+</div>
+</div>
+</div>
+<style>
+        @keyframes marquee {
+            0% { transform: translateX(0); }
+            100% { transform: translateX(-50%); }
+        }
+        .animate-marquee {
+            animation: marquee 30s linear infinite;
+        }
+    </style>
+<!-- CTA Section -->
+<section class="relative py-48 overflow-hidden">
+<div class="absolute inset-0 z-0">
+<div class="absolute inset-0 bg-slate-950/80 z-10 backdrop-blur-sm"></div>
+<img alt="Ready to play" class="w-full h-full object-cover" data-alt="atmospheric wide shot of a dark padel court at night with bright floodlights creating high contrast shadows and light beams" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAdpMx3zHigRPRl82gpbAIG1dZwGz5IG5iUU_C6jPW5UjBY8JwNFF0yaxNmVnHmzR-TwJcsTmwZAbvKefbDoi8LLDXRt1VhO_mz-5kIJ-LpnTHf_bpv0Sw8ZFoq11HbnvZ2h-D-qeAqAOBpqwppMBY8_a5fdtcrf3fhSqAYPxl2_4RzUC8gRAB7gG3HQ84jCF-4Zqs8cZmdyCmTqoA9YyLDkzXS5bjsNH_uAGIjKUFPSWnMRxH2ybdTyXIE5K_nTEmdAb0rbUfHbmI"/>
+</div>
+<div class="relative z-20 max-w-7xl mx-auto px-8 text-center">
+<h2 class="font-display-xl text-display-xl text-white mb-6 uppercase tracking-tighter">Ready to Play?</h2>
+<p class="text-xl text-white/60 mb-12 max-w-xl mx-auto">Book your court now and experience padel like never before. Limited prime-time slots available.</p>
+<button class="bg-primary-container text-on-primary-container px-12 py-6 rounded-full font-black text-xl uppercase tracking-widest hover:scale-110 active:scale-95 transition-all shadow-2xl shadow-primary-container/30">
+                Book Now
+            </button>
+</div>
+</section>
+<!-- Footer -->
+<footer class="bg-slate-950 border-t border-white/5 pt-20 pb-10">
+<div class="grid grid-cols-1 md:grid-cols-3 gap-12 max-w-7xl mx-auto px-8 mb-16">
+<div class="space-y-6">
+<div class="text-xl font-black text-primary-container tracking-tighter">PADEL ELITE</div>
+<p class="text-slate-500 text-sm max-w-xs">The premier destination for padel enthusiasts. Professional courts, expert coaching, and an elite community.</p>
+<div class="flex gap-4">
+<a class="w-10 h-10 rounded-full border border-white/10 flex items-center justify-center text-white/40 hover:text-primary-container hover:border-primary-container transition-all" href="#">
+<span class="material-symbols-outlined text-xl" data-icon="share">share</span>
+</a>
+</div>
+</div>
+<div class="grid grid-cols-2 gap-8">
+<div class="space-y-4">
+<h4 class="text-white font-bold text-sm uppercase tracking-widest">Club</h4>
+<ul class="space-y-2 text-slate-500 text-sm">
+<li><a class="hover:text-primary-container transition-colors" href="#">Courts</a></li>
+<li><a class="hover:text-primary-container transition-colors" href="#">Academy</a></li>
+<li><a class="hover:text-primary-container transition-colors" href="#">Tournaments</a></li>
+<li><a class="hover:text-primary-container transition-colors" href="#">Membership</a></li>
+</ul>
+</div>
+<div class="space-y-4">
+<h4 class="text-white font-bold text-sm uppercase tracking-widest">Connect</h4>
+<ul class="space-y-2 text-slate-500 text-sm">
+<li><a class="hover:text-primary-container transition-colors" href="#">Instagram</a></li>
+<li><a class="hover:text-primary-container transition-colors" href="#">Facebook</a></li>
+<li><a class="hover:text-primary-container transition-colors" href="#">LinkedIn</a></li>
+</ul>
+</div>
+</div>
+<div class="space-y-4">
+<h4 class="text-white font-bold text-sm uppercase tracking-widest">Newsletter</h4>
+<p class="text-slate-500 text-sm">Join the elite list for exclusive event invites.</p>
+<form class="flex gap-2">
+<input class="bg-white/5 border border-white/10 rounded-full px-4 py-2 text-sm text-white focus:outline-none focus:border-primary-container w-full" placeholder="Email" type="email"/>
+<button class="bg-primary-container text-on-primary-container px-4 py-2 rounded-full font-bold">
+<span class="material-symbols-outlined" data-icon="send">send</span>
+</button>
+</form>
+</div>
+</div>
+<div class="max-w-7xl mx-auto px-8 pt-8 border-t border-white/5 flex flex-col md:flex-row justify-between items-center gap-4 text-xs font-inter text-slate-500">
+<p>© 2024 Padel Elite Club. All rights reserved.</p>
+<div class="flex gap-6">
+<a class="hover:text-white transition-colors" href="#">Privacy Policy</a>
+<a class="hover:text-white transition-colors" href="#">Terms of Service</a>
+</div>
+</div>
+</footer>
+</body></html>

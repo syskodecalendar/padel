@@ -1,0 +1,17 @@
+{
+  "title": "استفسارات الشركاء",
+  "subtitle": "طلبات الرعاية والشراكة المقدمة من الموقع العام.",
+  "totalEnquiries": "إجمالي الاستفسارات",
+  "new": "جديد",
+  "contacted": "تم التواصل",
+  "rejected": "مرفوض",
+  "searchPlaceholder": "ابحث بالاسم أو الشركة أو البريد…",
+  "viewEnquiry": "عرض الاستفسار",
+  "emptyNoneTitle": "لا توجد استفسارات بعد",
+  "emptyNoneDescription": "ستظهر الطلبات من نموذج الرعاية هنا.",
+  "emptyNoMatchTitle": "لا توجد استفسارات",
+  "emptyNoMatchDescription": "لا توجد استفسارات شركاء تطابق البحث أو الفلاتر الحالية.",
+  "adminNotes": "ملاحظات المسؤول",
+  "saveChanges": "حفظ التغييرات",
+  "toastUpdated": "تم تحديث الاستفسار"
+}

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 24" role="img" aria-label="Credit cards">
+  <rect x="0.5" y="2.5" width="39" height="19" rx="2.5" fill="#1e2430" stroke="#3d4654" stroke-width="1"/>
+  <rect x="0.5" y="7.5" width="39" height="4.5" fill="#111827"/>
+  <rect x="4" y="15" width="11" height="2.25" rx="0.75" fill="#6b7280"/>
+  <text x="18" y="17.25" font-family="Arial, Helvetica, sans-serif" font-size="5.5" font-weight="700" letter-spacing="0.05em" fill="#e5e7eb">VISA</text>
+  <circle cx="31.5" cy="16" r="3.25" fill="#EB001B"/>
+  <circle cx="35.75" cy="16" r="3.25" fill="#F79E1B"/>
+</svg>

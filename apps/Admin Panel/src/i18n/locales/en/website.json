@@ -1,0 +1,15 @@
+{
+  "title": "Website Content",
+  "subtitle": "Manage facility cards shown on the public About page.",
+  "addFacility": "Add facility",
+  "listSummary": "{{count}} facilities · order matches the public About page",
+  "emptyTitle": "No facility cards yet",
+  "emptyDescription": "Add locker, café, and other amenities for visitors to see on the About page.",
+  "addNewFacility": "Add new facility",
+  "editFacility": "Edit facility",
+  "fieldTitle": "Title",
+  "fieldDescription": "Description",
+  "fieldPhoto": "Photo",
+  "published": "Published on About page",
+  "deleteConfirm": "Remove \"{{title}}\" from the About page?"
+}

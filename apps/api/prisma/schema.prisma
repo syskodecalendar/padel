@@ -1,0 +1,913 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CLUB_ADMIN
+  MEMBER
+  GUEST
+}
+
+enum BookingStatus {
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+}
+
+enum CustomerSource {
+  INSTAGRAM
+  GOOGLE
+  REFERRAL
+  WALK_IN
+  WHATSAPP
+  OTHER
+}
+
+enum PaymentMethod {
+  ONLINE
+  CASH_ON_ARRIVAL
+  CARD
+  BENEFIT_GATEWAY
+  BENEFIT_PAY
+  APPLE_PAY
+  GOOGLE_PAY
+  BANK_TRANSFER
+  CASH
+}
+
+enum PaymentProvider {
+  MOCK
+  BENEFIT_GATEWAY
+  BENEFIT_PAY
+  EAZY_GATEWAY
+  APPLE_PAY
+}
+
+enum PaymentStatus {
+  PENDING
+  CONFIRMED
+  FAILED
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentLifecycleStatus {
+  CREATED
+  INITIATED
+  PENDING
+  SUCCESS
+  VERIFIED
+  COMPLETED
+  FAILED
+  REDIRECTED
+  CAPTURED
+}
+
+enum PaymentLogDirection {
+  REQUEST
+  RESPONSE
+  CALLBACK
+  ERROR
+  INQUIRY
+  CHECK_STATUS
+}
+
+enum PaymentGatewayEventType {
+  CREATED
+  INITIATED
+  REDIRECTED
+  CAPTURED
+  FAILED
+  CANCELLED
+  ERROR
+  VERIFIED
+  DUPLICATE_CALLBACK
+}
+
+enum AuthOtpPurpose {
+  REGISTER
+  PASSWORD_RESET
+  EMAIL_CHANGE
+}
+
+enum SessionStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
+
+enum AdminAccountStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum OfferDiscountType {
+  PERCENTAGE
+  FLAT
+}
+
+enum OfferStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum PartnerEnquiryStatus {
+  NEW
+  REVIEWED
+  CONTACTED
+  REJECTED
+}
+
+enum CourtPricingMode {
+  HOURLY_LEGACY
+  DURATION_TIER
+}
+
+model User {
+  id            String         @id @default(uuid())
+  role          UserRole       @default(GUEST)
+  email         String         @unique
+  passwordHash  String?
+  fullName      String
+  phone         String?
+  avatarFileId  String?
+  clubId          String?
+  customerSource  CustomerSource?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  club            Club?          @relation(fields: [clubId], references: [id], onDelete: SetNull)
+  memberProfile   MemberProfile?
+  bookingsCreated Booking[]      @relation("BookingCreatedBy")
+  guestProfile  GuestProfile?
+  memberships   Membership[]
+  bookings      Booking[]
+  payments      Payment[]
+  notifications Notification[]
+  sessions      AuthSession[]
+  auditLogs     AuditLog[]
+  adminPermission AdminPermission?
+  fileAssets    FileAsset[]        @relation("FileAssetUploader")
+  partnerEnquiryUpdates PartnerEnquiryUpdate[]
+  reportExportJobs ReportExportJob[]
+}
+
+model AuthOtp {
+  id         String         @id @default(uuid())
+  email      String
+  purpose    AuthOtpPurpose
+  codeHash   String
+  payload    Json?
+  expiresAt  DateTime
+  consumedAt DateTime?
+  attempts   Int            @default(0)
+  createdAt  DateTime       @default(now())
+
+  @@index([email, purpose, createdAt])
+}
+
+model MemberProfile {
+  id          String   @id @default(uuid())
+  userId      String   @unique
+  skillLevel  String?
+  status      String   @default("ACTIVE")
+  preferences Json?
+  history     Json?
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model GuestProfile {
+  id            String   @id @default(uuid())
+  userId        String   @unique
+  emailVerified Boolean  @default(false)
+  restrictions  Json?
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Court {
+  id                     String            @id @default(uuid())
+  clubId                 String?
+  name                   String
+  surface                String
+  isIndoor               Boolean           @default(true)
+  privacyCurtainsAvailable Boolean         @default(false)
+  basePrice              Float
+  basePriceMinor         BigInt            @default(0)
+  currencyCode           String            @default("USD")
+  isActive               Boolean           @default(true)
+  pricingMode            CourtPricingMode  @default(DURATION_TIER)
+  allowedDurationMinutes Json?
+  rules                  Json?
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
+  club                   Club?             @relation(fields: [clubId], references: [id], onDelete: SetNull)
+  slots                  CourtSlot[]
+  bookings               Booking[]
+  availabilities         CoachAvailability[]
+  bookingRule            BookingRule?
+  slotTemplates          CourtSlotTemplate[]
+  slotBlocks             SlotBlock[]
+  offerCourts            OfferCourt[]
+  rateBands              CourtRateBand[]
+
+  @@index([clubId, isActive])
+}
+
+model CourtRateBand {
+  id             String          @id @default(uuid())
+  courtId        String
+  label          String
+  startLocalTime String
+  endLocalTime   String
+  sortOrder      Int             @default(0)
+  isActive       Boolean         @default(true)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  court          Court           @relation(fields: [courtId], references: [id], onDelete: Cascade)
+  tiers          CourtRateTier[]
+
+  @@index([courtId, isActive])
+}
+
+model CourtRateTier {
+  id              String        @id @default(uuid())
+  bandId          String
+  durationMinutes Int
+  priceMinor      BigInt
+  currencyCode    String
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  band            CourtRateBand @relation(fields: [bandId], references: [id], onDelete: Cascade)
+
+  @@unique([bandId, durationMinutes])
+}
+
+model CourtSlot {
+  id         String   @id @default(uuid())
+  courtId    String
+  dayOfWeek  Int
+  startTime  String
+  endTime    String
+  isPeak     Boolean  @default(false)
+  capacity   Int      @default(4)
+  court      Court    @relation(fields: [courtId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model Booking {
+  id              String          @id
+  clubId          String?
+  courtId         String
+  userId          String
+  offerId         String?
+  createdByUserId String?
+  customerSource  CustomerSource?
+  startTime       DateTime
+  endTime         DateTime
+  bookingDate     DateTime?
+  durationMinutes Int
+  totalAmount     Float
+  subtotalMinor   BigInt          @default(0)
+  discountMinor   BigInt          @default(0)
+  totalMinor      BigInt          @default(0)
+  currencyCode    String          @default("USD")
+  pricingVersion  Int             @default(1)
+  status          BookingStatus   @default(CONFIRMED)
+  paymentStatus   PaymentStatus   @default(CONFIRMED)
+  privacyCurtainsRequested Boolean @default(false)
+  notes           String?
+  cancelReason    String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  cancelledAt     DateTime?
+  completedAt     DateTime?
+  club            Club?           @relation(fields: [clubId], references: [id], onDelete: SetNull)
+  court           Court           @relation(fields: [courtId], references: [id], onDelete: Restrict)
+  user            User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  offer           Offer?          @relation(fields: [offerId], references: [id], onDelete: SetNull)
+  createdBy       User?           @relation("BookingCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  payment         Payment?
+  invoices        Invoice[]
+  coachSessions   CoachSession[]
+  idempotencyKeys BookingIdempotency[]
+  addonItems      BookingAddon[]
+  statusEvents    BookingStatusEvent[]
+  inventoryReservations InventoryReservation[]
+  outboxEvents    OutboxEvent[]
+
+  @@index([clubId, courtId, bookingDate, startTime])
+  @@index([clubId, userId, createdAt])
+}
+
+model MembershipPlan {
+  id           String       @id @default(uuid())
+  name         String
+  durationDays Int
+  amount       Float
+  benefits     Json?
+  isActive     Boolean      @default(true)
+  memberships  Membership[]
+}
+
+model Membership {
+  id             String         @id @default(uuid())
+  userId         String
+  planId         String
+  startedAt      DateTime
+  expiresAt      DateTime
+  autoRenew      Boolean        @default(false)
+  renewalReminder DateTime?
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan           MembershipPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+}
+
+model Coach {
+  id          String          @id @default(uuid())
+  fullName    String
+  email       String?
+  phone       String?
+  status      String          @default("ACTIVE")
+  bio         String?
+  specialties Json?
+  certifications Json?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  availability CoachAvailability[]
+  sessions    CoachSession[]
+}
+
+model CoachAvailability {
+  id        String   @id @default(uuid())
+  coachId   String
+  courtId   String?
+  dayOfWeek Int
+  startTime String
+  endTime   String
+  coach     Coach    @relation(fields: [coachId], references: [id], onDelete: Cascade)
+  court     Court?   @relation(fields: [courtId], references: [id], onDelete: SetNull)
+}
+
+model CoachSession {
+  id          String   @id @default(uuid())
+  coachId     String
+  bookingId   String
+  sessionType String
+  notes       String?
+  coach       Coach    @relation(fields: [coachId], references: [id], onDelete: Cascade)
+  booking     Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+}
+
+model Payment {
+  id                   String                  @id @default(uuid())
+  clubId               String?
+  userId               String?
+  bookingId            String?                 @unique
+  amount               Float
+  amountMinor          BigInt                  @default(0)
+  currency             String                  @default("USD")
+  currencyCode         String                  @default("USD")
+  provider             PaymentProvider         @default(MOCK)
+  providerRef          String?
+  method               PaymentMethod?
+  status               PaymentStatus           @default(CONFIRMED)
+  merchantOrderId      String?
+  trackId              String?                 @unique
+  referenceNumber      String?                 @unique
+  gatewayTransactionId String?
+  gatewayPaymentId     String?
+  referenceId          String?
+  gateway              String?
+  lifecycleStatus      PaymentLifecycleStatus?
+  gatewayMetadata      Json?
+  transactionMeta      Json?
+  paidAt               DateTime?
+  createdAt            DateTime                @default(now())
+  updatedAt            DateTime                @updatedAt
+  club                 Club?                   @relation(fields: [clubId], references: [id], onDelete: SetNull)
+  user                 User?                   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  booking              Booking?                @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  statusEvents         PaymentStatusEvent[]
+  gatewayLogs          PaymentLog[]
+  gatewayEvents        PaymentEvent[]
+
+  @@index([clubId, status, createdAt])
+  @@index([userId, createdAt])
+  @@index([merchantOrderId])
+}
+
+model Invoice {
+  id         String   @id @default(uuid())
+  bookingId  String?
+  userId     String?
+  amount     Float
+  issueDate  DateTime @default(now())
+  dueDate    DateTime?
+  invoiceNo  String   @unique
+  data       Json?
+  booking    Booking? @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+}
+
+model Notification {
+  id         String   @id @default(uuid())
+  clubId     String?
+  userId     String
+  channel    String
+  subject    String
+  message    String
+  metadata   Json?
+  isRead     Boolean  @default(false)
+  sentAt     DateTime?
+  createdAt  DateTime @default(now())
+  club       Club?    @relation(fields: [clubId], references: [id], onDelete: SetNull)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([clubId, isRead, createdAt])
+}
+
+model AuthSession {
+  id               String        @id @default(uuid())
+  userId           String
+  refreshTokenHash String
+  userAgent        String?
+  ipAddress        String?
+  status           SessionStatus @default(ACTIVE)
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt, revokedAt])
+}
+
+model BookingRule {
+  id                     String   @id @default(uuid())
+  courtId                String   @unique
+  advanceBookingHours    Int      @default(2)
+  cancellationCutoffHours Int     @default(24)
+  guestPriceMultiplier   Float    @default(1.2)
+  maxGuestBookingsPerWeek Int     @default(2)
+  memberPriorityHours    Int      @default(24)
+  isActive               Boolean  @default(true)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+  court                  Court    @relation(fields: [courtId], references: [id], onDelete: Cascade)
+}
+
+model BookingIdempotency {
+  id          String   @id @default(uuid())
+  bookingId   String?
+  idempotencyKey String @unique
+  responseJson Json?
+  createdAt   DateTime @default(now())
+  booking     Booking? @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  clubId     String?
+  userId     String?
+  action     String
+  entityType String
+  entityId   String?
+  payload    Json?
+  createdAt  DateTime @default(now())
+  club       Club?    @relation(fields: [clubId], references: [id], onDelete: SetNull)
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([clubId, createdAt])
+}
+
+model Club {
+  id            String                @id @default(uuid())
+  name          String
+  timezone      String                @default("UTC")
+  currencyCode  String                @default("USD")
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+  users         User[]
+  courts        Court[]
+  bookings      Booking[]
+  payments      Payment[]
+  notifications Notification[]
+  auditLogs     AuditLog[]
+  slotBlocks    SlotBlock[]
+  settings      ClubSettings?
+  offers        Offer[]
+  partnerEnquiries PartnerEnquiry[]
+  aboutFacilityItems AboutFacilityItem[]
+  fileAssets    FileAsset[]
+  adminPermissions AdminPermission[]
+  bookingAbandonments BookingAbandonment[]
+  dailyBookingMetrics DailyBookingMetrics[]
+  dailyRevenueMetrics DailyRevenueMetrics[]
+  reportExportJobs ReportExportJob[]
+}
+
+model AboutFacilityItem {
+  id           String   @id @default(uuid())
+  clubId       String
+  title        String
+  description  String   @db.Text
+  imageFileId  String?
+  sortOrder    Int      @default(0)
+  isPublished  Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  club         Club     @relation(fields: [clubId], references: [id], onDelete: Cascade)
+
+  @@index([clubId, isPublished, sortOrder])
+}
+
+model ClubSettings {
+  id                          String                @id @default(uuid())
+  clubId                      String                @unique
+  timezone                    String                @default("UTC")
+  currencyCode                String                @default("USD")
+  leadTimeMinutes             Int                   @default(120)
+  cancellationCutoffMinutes   Int                   @default(0)
+  maxActiveBookingsPerMember  Int                   @default(0)
+  autoConfirmBookings              Boolean               @default(true)
+  paymentCashOnArrivalEnabled      Boolean               @default(true)
+  paymentBenefitGatewayEnabled     Boolean               @default(true)
+  paymentBenefitPayEnabled         Boolean               @default(true)
+  paymentEazyGatewayEnabled        Boolean               @default(true)
+  paymentApplePayEnabled           Boolean               @default(true)
+  taxRateBps                       Int                   @default(0)
+  metadata                    Json?
+  createdAt                   DateTime              @default(now())
+  updatedAt                   DateTime              @updatedAt
+  club                        Club                  @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  history                     ClubSettingsHistory[]
+}
+
+model ClubSettingsHistory {
+  id                 String       @id @default(uuid())
+  clubSettingsId     String
+  changedByUserId    String?
+  before             Json?
+  after              Json
+  createdAt          DateTime     @default(now())
+  settings           ClubSettings @relation(fields: [clubSettingsId], references: [id], onDelete: Cascade)
+}
+
+model CourtSlotTemplate {
+  id               String    @id @default(uuid())
+  courtId          String
+  dayOfWeek        Int
+  startLocalTime   String
+  endLocalTime     String
+  isActive         Boolean   @default(true)
+  isBlockedDefault Boolean   @default(false)
+  blockReasonDefault String?
+  priceMinor       BigInt    @default(0)
+  currencyCode     String    @default("USD")
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  court            Court     @relation(fields: [courtId], references: [id], onDelete: Cascade)
+  slotBlocks       SlotBlock[]
+
+  @@unique([courtId, dayOfWeek, startLocalTime, endLocalTime])
+}
+
+model SlotBlock {
+  id             String            @id @default(uuid())
+  clubId         String?
+  courtId        String
+  slotTemplateId String?
+  blockDate      DateTime
+  reason         String?
+  createdBy      String?
+  createdAt      DateTime          @default(now())
+  releasedAt     DateTime?
+  club           Club?             @relation(fields: [clubId], references: [id], onDelete: SetNull)
+  court          Court             @relation(fields: [courtId], references: [id], onDelete: Cascade)
+  slotTemplate   CourtSlotTemplate? @relation(fields: [slotTemplateId], references: [id], onDelete: SetNull)
+
+  @@index([clubId, blockDate, courtId])
+}
+
+model Equipment {
+  id                String                 @id @default(uuid())
+  clubId            String?
+  code              String?
+  name              String
+  quantityTotal     Int                    @default(0)
+  quantityReserved  Int                    @default(0)
+  sessionRateMinor  BigInt                 @default(0)
+  rentEnabled       Boolean                @default(true)
+  saleEnabled       Boolean                @default(false)
+  salePackSize      Int                    @default(1)
+  salePackPriceMinor BigInt                @default(0)
+  currencyCode      String                 @default("USD")
+  status            String                 @default("ACTIVE")
+  condition         String                 @default("GOOD")
+  lowStockThreshold Int                    @default(0)
+  notes             String?
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+  reservations      InventoryReservation[]
+  bookingAddons     BookingAddon[]
+
+  @@unique([clubId, code])
+}
+
+model InventoryReservation {
+  id           String   @id @default(uuid())
+  equipmentId  String
+  bookingId    String
+  quantity     Int      @default(1)
+  status       String   @default("ACTIVE")
+  createdAt    DateTime @default(now())
+  releasedAt   DateTime?
+  equipment    Equipment @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+  booking      Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([equipmentId, status])
+  @@index([bookingId])
+}
+
+model BookingAddon {
+  id               String   @id @default(uuid())
+  bookingId        String
+  equipmentId      String?
+  name             String
+  fulfillmentType  String   @default("RENT")
+  packSize         Int      @default(1)
+  quantity         Int      @default(1)
+  durationMinutes  Int      @default(60)
+  unitRateMinor    BigInt   @default(0)
+  totalMinor       BigInt   @default(0)
+  createdAt        DateTime @default(now())
+  booking          Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  equipment        Equipment? @relation(fields: [equipmentId], references: [id], onDelete: SetNull)
+
+  @@index([equipmentId, fulfillmentType])
+}
+
+model BookingStatusEvent {
+  id          String        @id @default(uuid())
+  bookingId   String
+  status      BookingStatus
+  reason      String?
+  actorUserId String?
+  createdAt   DateTime      @default(now())
+  booking     Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+}
+
+model PaymentStatusEvent {
+  id          String        @id @default(uuid())
+  paymentId   String
+  status      PaymentStatus
+  reason      String?
+  actorUserId String?
+  createdAt   DateTime      @default(now())
+  payment     Payment       @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+}
+
+model PaymentLog {
+  id            String              @id @default(uuid())
+  paymentId     String
+  direction     PaymentLogDirection
+  payloadJson   Json
+  correlationId String?
+  ipAddress     String?
+  latencyMs     Int?
+  createdAt     DateTime            @default(now())
+  payment       Payment             @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@index([paymentId, createdAt])
+}
+
+model PaymentEvent {
+  id        String                  @id @default(uuid())
+  paymentId String
+  eventType PaymentGatewayEventType
+  metadata  Json?
+  createdAt DateTime                @default(now())
+  payment   Payment                 @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@index([paymentId, createdAt])
+}
+
+model IdempotencyKey {
+  id             String   @id @default(uuid())
+  clubId         String?
+  operation      String
+  idempotencyKey String
+  requestHash    String?
+  responseJson   Json?
+  statusCode     Int?
+  createdAt      DateTime @default(now())
+  expiresAt      DateTime?
+
+  @@unique([clubId, operation, idempotencyKey])
+}
+
+model OutboxEvent {
+  id            String    @id @default(uuid())
+  aggregateType String
+  aggregateId   String
+  bookingId     String?
+  eventType     String
+  payload       Json
+  status        String    @default("PENDING")
+  attempts      Int       @default(0)
+  availableAt   DateTime  @default(now())
+  createdAt     DateTime  @default(now())
+  processedAt   DateTime?
+  booking       Booking?  @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+
+  @@index([status, availableAt])
+}
+
+model Offer {
+  id                String            @id @default(uuid())
+  clubId            String
+  title             String
+  description       String?
+  discountType      OfferDiscountType
+  discountValueMinor BigInt           @default(0)
+  discountPercentBps Int              @default(0)
+  activeFromDate    DateTime
+  activeToDate      DateTime
+  daysOfWeek        Json
+  status            OfferStatus       @default(ACTIVE)
+  priority          Int               @default(1)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  club              Club              @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  timeWindows       OfferTimeWindow[]
+  courts            OfferCourt[]
+  bookings          Booking[]
+
+  @@index([clubId, status, activeFromDate, activeToDate])
+}
+
+model BookingAbandonment {
+  id              String    @id @default(uuid())
+  clubId          String?
+  sessionId       String?
+  email           String?
+  courtId         String?
+  startTime       DateTime?
+  lastStep        String?
+  payload         Json?
+  createdAt       DateTime  @default(now())
+  club            Club?     @relation(fields: [clubId], references: [id], onDelete: SetNull)
+
+  @@index([clubId, createdAt])
+  @@index([email, createdAt])
+}
+
+model DailyBookingMetrics {
+  id              String   @id @default(uuid())
+  clubId          String?
+  metricDate      DateTime @db.Date
+  confirmedCount  Int      @default(0)
+  cancelledCount  Int      @default(0)
+  completedCount  Int      @default(0)
+  noShowCount     Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  club            Club?    @relation(fields: [clubId], references: [id], onDelete: SetNull)
+
+  @@unique([clubId, metricDate])
+  @@index([clubId, metricDate])
+}
+
+model DailyRevenueMetrics {
+  id           String   @id @default(uuid())
+  clubId       String?
+  metricDate   DateTime @db.Date
+  grossMinor   BigInt   @default(0)
+  refundMinor  BigInt   @default(0)
+  discountMinor BigInt  @default(0)
+  netMinor     BigInt   @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  club         Club?    @relation(fields: [clubId], references: [id], onDelete: SetNull)
+
+  @@unique([clubId, metricDate])
+  @@index([clubId, metricDate])
+}
+
+enum ReportExportJobStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+model ReportExportJob {
+  id          String                @id @default(uuid())
+  clubId      String?
+  userId      String?
+  jobType     String
+  status      ReportExportJobStatus @default(PENDING)
+  filters     Json?
+  filePath    String?
+  error       String?
+  createdAt   DateTime              @default(now())
+  completedAt DateTime?
+  club        Club?                 @relation(fields: [clubId], references: [id], onDelete: SetNull)
+  user        User?                 @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([clubId, status, createdAt])
+}
+
+model OfferTimeWindow {
+  id         String   @id @default(uuid())
+  offerId    String
+  startTime  String
+  endTime    String
+  createdAt  DateTime @default(now())
+  offer      Offer    @relation(fields: [offerId], references: [id], onDelete: Cascade)
+
+  @@index([offerId])
+}
+
+model OfferCourt {
+  id       String @id @default(uuid())
+  offerId  String
+  courtId  String
+  offer    Offer  @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  court    Court  @relation(fields: [courtId], references: [id], onDelete: Cascade)
+
+  @@unique([offerId, courtId])
+}
+
+model AdminPermission {
+  id          String            @id @default(uuid())
+  clubId      String
+  userId      String            @unique
+  status      AdminAccountStatus @default(ACTIVE)
+  permissions Json
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  club        Club              @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([clubId, status])
+}
+
+model PartnerEnquiry {
+  id              String               @id @default(uuid())
+  clubId          String?
+  name            String
+  company         String?
+  email           String
+  phone           String?
+  sponsorshipGoal String
+  status          PartnerEnquiryStatus @default(NEW)
+  adminNotes      String?
+  submittedAt     DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  club            Club?                @relation(fields: [clubId], references: [id], onDelete: SetNull)
+  updates         PartnerEnquiryUpdate[]
+
+  @@index([clubId, status, submittedAt])
+}
+
+model PartnerEnquiryUpdate {
+  id          String         @id @default(uuid())
+  enquiryId   String
+  actorUserId String?
+  fromStatus  PartnerEnquiryStatus?
+  toStatus    PartnerEnquiryStatus?
+  notes       String?
+  createdAt   DateTime       @default(now())
+  enquiry     PartnerEnquiry @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
+  actor       User?          @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([enquiryId, createdAt])
+}
+
+model FileAsset {
+  id           String   @id @default(uuid())
+  clubId       String?
+  uploadedById String?
+  ownerType    String
+  ownerId      String
+  purpose      String?
+  mimeType     String
+  sizeBytes    Int
+  checksum     String?
+  storageKey   String   @unique
+  originalName String?
+  visibility   String   @default("PRIVATE")
+  createdAt    DateTime @default(now())
+  deletedAt    DateTime?
+  club         Club?    @relation(fields: [clubId], references: [id], onDelete: SetNull)
+  uploadedBy   User?    @relation("FileAssetUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([clubId, ownerType, ownerId])
+  @@index([createdAt])
+}
