@@ -15,7 +15,7 @@ import { ADMIN_PAGE_DEFS, hasAdminPageAccess } from '../../constants/adminAccess
 import { REPORT_NAV_ITEMS, filterReportNavItems } from '../reports/reportNavItems';
 import { useReportAccess } from '../../hooks/useReportAccess';
 
-const BRAND_LOGO_SRC = '/Logo-nobg.png';
+const BRAND_LOGO_SRC = `${import.meta.env.BASE_URL}Logo-nobg.png`;
 
 interface NavItem {
   labelKey: string;

@@ -22,6 +22,10 @@ export async function bootstrapStandalone() {
   PRIMARY_ADMIN.email = email;
   PRIMARY_ADMIN.password = password;
   PRIMARY_ADMIN.fullName = process.env.BOOTSTRAP_ADMIN_NAME || "Staging Administrator";
+  PRIMARY_ADMIN.permissions = {
+    ...PRIMARY_ADMIN.permissions,
+    scopes: ["reports_financial", "reports_export", "reports_audit"]
+  };
   const { seedIndoorCourts } = await import("./scripts/seed-indoor-courts.js");
   const { seedEquipmentAddons } = await import("./scripts/seed-equipment-addons.js");
   const { seedAboutFacilities } = await import("./scripts/seed-about-facilities.js");

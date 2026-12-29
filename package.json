@@ -31,7 +31,7 @@
     "render:build": "node scripts/render-build.mjs",
     "render:migrate": "node scripts/render-migrate.mjs",
     "render:start": "node scripts/render-start.mjs",
-    "test:render": "node --test apps/api/test/standalone-config.test.js"
+    "test:render": "node --test apps/api/test/standalone-config.test.js apps/api/test/admin-frontend.test.js"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",

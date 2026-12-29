@@ -4,6 +4,11 @@ export function applyStandaloneDefaults(env = process.env) {
   if (env.APP_PROFILE !== "render-staging") return;
   if (!env.API_PUBLIC_BASE_URL) env.API_PUBLIC_BASE_URL = env.RENDER_EXTERNAL_URL;
   if (!env.API_PUBLIC_URL) env.API_PUBLIC_URL = env.API_PUBLIC_BASE_URL;
+  if (env.API_PUBLIC_BASE_URL && env.FRONTEND_URL?.trim()) {
+    const origins = env.FRONTEND_URL.split(",").map(s => s.trim()).filter(Boolean);
+    if (!origins.includes(env.API_PUBLIC_BASE_URL)) origins.push(env.API_PUBLIC_BASE_URL);
+    env.FRONTEND_URL = origins.join(",");
+  }
 }
 
 export function verifyStandaloneConfiguration(env = process.env) {

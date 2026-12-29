@@ -10,7 +10,7 @@ await bootstrapStandalone();
 const { default: app } = await import("../apps/api/src/app.js");
 const { prisma } = await import("../apps/api/src/db.js");
 const server = app.listen(Number(process.env.PORT || 10000), "0.0.0.0", () => {
-  console.log("Independent Padel staging API ready.");
+  console.log("Padel dashboard ready at /admin/; mobile API ready at /api/mobile/v1.");
 });
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, () => {

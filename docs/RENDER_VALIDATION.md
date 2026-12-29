@@ -22,7 +22,29 @@ development, the Lovable app's source, physical devices, real email delivery and
 payment gateways have not been exercised. The exact Lovable preview origin was
 tested as an HTTP Origin header; the Lovable app itself has not been modified.
 
-The paid-service/disk settings in the guide match the current file-based upload
-implementation. Object storage and a free-service upload alternative were not added.
+Uploads use the existing file-based implementation. The Free service uses temporary
+storage; external durable object storage has not been added.
 The inherited application's wider business rules have not undergone a full audit.
 Tournaments remain in the current Lovable implementation and were not migrated.
+
+
+## Combined admin dashboard update
+
+- `npm run render:build`: passed. Builds Prisma Client and the existing admin UI
+  for `/admin/`, with relative `/api` requests and mock mode disabled.
+- `npm run test:render`: 5 tests passed, covering the service-origin allowance,
+  HTML/deep-link routing, static assets, API 404 isolation and missing-build errors.
+- 15 focused mobile/auth/isolation regression tests: passed.
+- 38 real HTTP checks against a new PostgreSQL 17 staging database: passed.
+  Included built dashboard documents/assets, admin cookie login, actual mobile OTP
+  signup and cash booking, and visibility of those records in the exact bootstrap
+  response consumed by the admin Members and Bookings pages.
+- Fresh staging owner permissions include financial, export and audit report scopes.
+  Existing accounts keep their current permissions.
+
+A real browser could not launch because this workspace blocks required Unix
+sockets. Browser rendering/navigation and visual review remain to be checked on
+Render after deployment. HTTP cookie tests used a local HTTP fixture with secure
+cookies disabled; Render configuration continues to require the documented
+`COOKIE_SECURE=true` setting over HTTPS. No changes were made in the user's Render
+account, Lovable source, or live database.
