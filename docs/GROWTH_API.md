@@ -1,0 +1,126 @@
+# Tournament and loyalty integration for Lovable
+
+Implemented contract, version 1. Deploy the branch and its migrations before connecting the app. This document replaces the proposed growth endpoint list in the earlier design brief. Existing auth and ordinary booking APIs remain documented in [MOBILE_API.md](MOBILE_API.md).
+
+Customer base: `https://padel-club-api-nero.onrender.com/api/mobile/v1`.
+Admin UI: `/admin/tournaments` and `/admin/loyalty` on that service.
+Staff API: `/api/admin/v1/tournaments` and `/api/admin/v1/loyalty`, with the existing admin cookie session.
+
+The mobile app is customer-only. Do not put staff credentials or staff actions in it. All these modules are restricted to the separate Render staging/local profile; no live-system URL or database is used.
+
+## Transport and capability check
+
+Use `Authorization: Bearer <customer access token>` on protected customer requests. Native refresh/session behavior is unchanged. New successful reads/mutations return `{data: ...}`. Lists return `{data: [...], meta: {nextCursor: null | string}}`; pass `?cursor=...&limit=30` (maximum 100). Inherited endpoints keep their existing shapes. Failures use `{code,error,requestId}`. Pass exact version numbers for administrative updates.
+
+Send `X-Idempotency-Key: <fresh UUID>` for team creation and reward redemption. Retry the same request with the same key; never reuse a key for a different action. The backend rejects mismatched payloads and serializes capacity/stock/points mutations.
+
+`GET /capabilities` is public and returns:
+
+```json
+{"data":{"contractVersion":1,"tournaments":true,"loyalty":true,"tournamentPayments":["STAFF_CASH","STAFF_WAIVER","FREE"],"tapSettlement":false,"rewardFulfillment":"CLUB_DESK","loyaltyCheckoutDiscount":false,"push":false}}
+```
+
+These capability limitations matter: the existing Lovable Tap test checkout is not yet connected to tournament settlement or reward discounts. Do not manufacture a paid state, send `paid:true`, mark an ordinary cash booking paid after a Tap redirect, or call an invented Tap route. Keep the Tap source/functions intact and arrange a server-side verified adapter separately. Current staff cash actions record cash that was actually received; waivers are audited. Refund recording requires a real external refund reference and does not itself send money.
+
+## Tournament customer routes
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/tournaments` | Published/archived events with category summaries |
+| GET | `/tournaments/:eventId` | Details, categories, availability, published draw, standings and placements |
+| GET | `/tournaments/:eventId/draw` | Published teams and matches per category |
+| GET | `/tournaments/:eventId/standings` | Published group tables |
+| GET | `/tournaments/:eventId/matches` | Published fixtures/results |
+| GET | `/tournaments/:eventId/winners` | Published placements only |
+| POST | `/tournaments/:eventId/entries` | Authenticated captain creates a provisional team/hold or waitlist request |
+| GET | `/me/tournament-entries` | Current customer's entries as captain or partner only |
+| POST | `/tournament-invitations/:entryId/respond` | Invited partner accepts or declines |
+| POST | `/waitlist-offers/:entryId/respond` | Captain accepts/declines a promoted waitlist offer |
+| POST | `/tournament-entries/:entryId/withdraw` | Own withdrawal before registration closes and draw lock; later requests go through the club |
+
+`draw`, `standings`, `matches` and `winners` accept optional `categoryId`. Public calls resolve the only configured club, or accept a public `clubId` query when multiple clubs exist. Signed-in calls always use the account's club.
+
+Registration payload:
+
+```json
+{
+  "categoryId":"<published category ID>",
+  "teamName":"Sara & Omar",
+  "partnerEmail":"registered-partner@example.com",
+  "acceptedTerms":true
+}
+```
+
+Both players must already have accounts in the same club. Unknown/ineligible partner lookup returns a generic registration error; the app must not expose a directory of customer contact details. The server infers the captain from the token. It snapshots roster display names and prevents either player from joining two active teams in the same category. A partner name typed into a form is not an accepted invitation.
+
+Invitation / waitlist-offer response: `{"accept":true}` or `{"accept":false}`. Withdrawal: `{"reason":"Unable to attend"}`.
+
+Entry fields include `id`, `categoryId`, `teamName`, `roster`, `captainId`, `partnerId`, `status`, `partnerStatus`, `approvalStatus`, `paymentStatus`, `amountFils`, `holdExpiresAt` and `checkedInAt`.
+
+- `HELD`: invitation/approval/payment incomplete. Display the actual required action and deadline.
+- `WAITLIST`: no reserved team place; no payment request.
+- `OFFERED`: a place was promoted from the waitlist; the captain must explicitly accept before the hold expires.
+- `CONFIRMED`: partner accepted, eligibility approved and fee settled/waived/not required.
+- `EXPIRED` / `WITHDRAWN`: inactive entry. A paid withdrawal becomes `paymentStatus: REFUND_DUE` until a refund is recorded.
+
+Free categories confirm after partner acceptance and any required approval. Paid categories remain pending until an authorized staff cash/waiver action; Tap is not an alternative settlement path in this contract yet.
+
+Before `drawPublishedAt`, public bracket/roster collections are empty. Before `winnersPublishedAt`, public placements are empty. Do not derive/publish your own winners ahead of staff approval.
+
+Formats: `KNOCKOUT`, `ROUND_ROBIN`, `GROUP_KNOCKOUT`. Match data includes `stage`, `group`, `round`, `position`, team IDs, `nextMatchId`, `nextSlot`, `startsAt`, `endsAt`, `courtId`, status/outcome and set-score tuples such as `[[6,4],[6,3]]`. Dates are ISO UTC; display in event timezone (Asia/Bahrain). Null opponents are unresolved feeder matches or explicit byes; a bye has `outcome: BYE`.
+
+Standings include table points, matches played/won/lost, sets/games for/against and differences. A win gives two table points; no fabricated set/game score is assigned for a walkover/retirement. Statistical ties use head-to-head mini-table, set difference, game difference, sets won, games won and an audited official tie order. `unresolvedTie` means staff must resolve it before final qualification/placements. These points are not loyalty points.
+
+## Loyalty customer routes
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/loyalty/tiers` | Published terms/tiers and programme enabled flag |
+| POST | `/loyalty/enroll` | Accept terms and create the customer's account/card |
+| GET | `/loyalty/me` | Own balance, tier, qualification and expiry summary |
+| GET | `/loyalty/me/card` | Own card number/name/tier and QR payload |
+| POST | `/loyalty/me/card/report-lost` | Suspend own card; staff replacement retains history |
+| GET | `/loyalty/me/transactions` | Own immutable history; optional `kind` filter and cursor |
+| GET | `/loyalty/me/referrals` | Own referral code, invited count and qualified awards |
+| GET | `/loyalty/rewards` | Current published catalog; empty/disabled when programme is off |
+| GET | `/loyalty/rewards/:rewardId` | Published reward details |
+| POST | `/loyalty/rewards/:rewardId/redeem` | Spend points atomically and issue an account-bound voucher |
+| GET | `/loyalty/me/redemptions` | Own issued/fulfilled/cancelled/expired rewards |
+
+Enrollment: `{"acceptedTerms":true,"birthday":"05-18","referralCode":"<optional referral code>"}`. Birthday is optional MM-DD; collect with consent. Referral/birthday are captured at enrollment, not repeatedly editable to farm awards. Programme starts disabled; the admin must review and publish rules/terms. An unenrolled customer receives `404 LOYALTY_NOT_ENROLLED`; show enrollment, not a fictional zero balance.
+
+Render the exact `qrPayload` returned by the card endpoint as a QR code. It is an opaque identity such as `padel-loyalty:PTC-...`, not an authentication credential or permission to spend. Lost/replaced old codes stop resolving. Keep physical-card operations in admin. Wallet passes/NFC are not implemented.
+
+Summary balances: `availablePoints`, `debtPoints`, `pendingPoints`, `reservedPoints`, `expiringPoints`, `expiryWindowDays`, `lifetimeEarned`, `qualifyingPoints`, `tier`, `nextTier`. Current catalog redemptions consume points at issue, so pending/reserved are zero; no checkout reservation feature is advertised. Display negative/recoverable balances after refunded earning that has already been spent. Do not allow redemption until the server permits it.
+
+Rewards specify `pointsCost`, `type`, `valueFils`, stock, per-member limit, validity, availability dates and terms. Redeem with an empty JSON body and a unique idempotency key. Response includes voucher `id`, `code`, `expiresAt`, `status` and a snapshot of the reward's title/terms/value. It is account-bound. Staff fulfill it at the club. A court-time reward does not bypass court booking availability, automatically change an invoice, or discount a Tap charge.
+
+Campaigns support multipliers, signup, birthday, qualified referral, tournament participation and winner bonuses. The highest eligible campaign of each type is used. Signup is once/account, birthday once/year, referral once/qualifying referred account, event awards once/publication version. Reopening published results posts award reversals. Bonuses do not qualify for tiers. Tier multipliers and effective programme rule versions apply to booking earning; redemption does not reduce qualification.
+
+## Admin workflow
+
+1. **Tournaments:** create event → add categories → publish registration → accept/approve teams → record received cash/waiver if applicable → seed → generate unpublished draw → review → publish → schedule → approve results → publish winners. Resolve table ties before qualifiers/placements. Use entry exports, chart printing and audit history.
+2. **Loyalty:** review rules/terms → enable → enroll customers with consent → create rewards/campaigns → inspect shared account/card/history → fulfill vouchers or record justified adjustments. The worker reconciles booking transitions and expiry after restarts; the Reconcile button supports manual catch-up.
+3. **Admin access:** owners/legacy full admins can access both modules. Other staff need the new `tournaments` and/or `loyalty` page permission. Section access includes its actions; there are not yet separate cashier/scorer/adjustment approval subroles. Existing owner permissions are interpreted to include the new sections without reseeding or changing their password.
+
+The UI calls `/api/admin/v1/tournaments` for events, categories, entries and matches and `/api/admin/v1/loyalty` for programme, accounts, cards, rewards, campaigns, redemptions, reports and audits. Inputs are validated, changes audited and version conflicts rejected. Review the route source for exact staff mutation bodies; customers never call this namespace.
+
+## Money, booking sync and notifications
+
+New entry/reward monetary fields end in `Fils`: integer **1,000 = BHD 1.000**. The inherited booking `*Minor` fields remain exponent 2; the earning adapter explicitly multiplies those integer units by ten for BHD `pricingVersion:1`. It does not rewrite old booking amounts. New fee BHD 1.001 is `1001` fils. Other booking pricing versions/currencies need an explicit adapter; they are not guessed.
+
+Points post only after a booking is both paid and completed, after enrollment and under an enabled rule version effective at that activity. Database triggers queue booking/payment transitions durably. Duplicate processing cannot award twice. Cancellation/unpaid/refunded transitions reverse earning and referral bonuses through compensating entries; already-expired earning is not turned into debt. No user-editable balance is authoritative.
+
+Tournament matches reserve actual court intervals. Database guards check booking conflicts in both write directions and player overlaps/rest intervals. The existing window-options/slot-validation services include match reservations. Continue using `/bookings/window-options` for the app's main booking flow. Older raw availability routes have inherited semantics and should not be used to reconstruct a separate availability engine.
+
+Committed entry/draw/schedule/winner/earning/redemption events create shared in-app notifications readable through the existing notifications API. Native push, SMS and email delivery for these new events are not implemented. Do not imply push works merely because the APK declares notification permission.
+
+## Delivery boundaries and testing
+
+This is the first implemented admin/API release. The earlier design brief also described extended options not shipped here: automatic schedule optimization, manual drag-and-drop draw placement, third-place playoffs, result certificates/media generation, split payments, partner replacement after entry, Tap settlement, automatic points-at-checkout discounts, wallet passes/NFC, push and granular per-action approval roles. Hide those controls until their capabilities and real endpoints exist. The current admin supports manual validated scheduling, fixed rosters, winner/runner-up (and full league placements), CSV entry export and printable charts/cards.
+
+Old Lovable tournament/points data has not been automatically migrated or deleted. Inventory/export it, map actual customer IDs, reconcile counts/balances and perform a deliberate demo cutover. Do not dual-write to a second ledger or bracket database. Keep the original live system separate.
+
+Run `npm run test:growth` for engine/permission tests. PostgreSQL integration runs when `GROWTH_TEST_DATABASE_URL` points to a fresh loopback-only `/padel_club_local` database with both standalone migrations applied. These integration tests insert fixtures; never point them at a populated user database. Run `npm run typecheck:growth -w padel-club-admin` and `npm run render:build` for the new UI. The repository-wide admin typecheck still has pre-existing errors in unrelated mappers/mock data/pages; the new growth page typecheck is separate and strict.
+
+For Lovable: implement the customer screens from the earlier prompt against **this** implemented contract, check `/capabilities`, preserve Tap test source, and explicitly handle unsupported payment/checkout features. Use the existing customer authentication session and a single API client. Rebuild the APK after integrating.

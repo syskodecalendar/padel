@@ -156,6 +156,10 @@ model User {
   fileAssets    FileAsset[]        @relation("FileAssetUploader")
   partnerEnquiryUpdates PartnerEnquiryUpdate[]
   reportExportJobs ReportExportJob[]
+  loyaltyAccounts LoyaltyAccount[]
+  tournamentCaptainedEntries TournamentEntry[] @relation("TournamentCaptain")
+  tournamentPartnerEntries TournamentEntry[] @relation("TournamentPartner")
+  tournamentRosterPlaces TournamentEntryPlayer[]
 }
 
 model AuthOtp {
@@ -910,4 +914,275 @@ model FileAsset {
 
   @@index([clubId, ownerType, ownerId])
   @@index([createdAt])
+}
+
+// Separate demo tournament and loyalty data. Prices in these modules use fils
+// (1 BHD = 1,000); the inherited booking pricing convention is unchanged.
+model TournamentEvent {
+  id                 String @id @default(uuid())
+  clubId             String
+  title              String
+  description        String @default("")
+  venue              String @default("")
+  bannerUrl          String?
+  timezone           String @default("Asia/Bahrain")
+  startsAt           DateTime
+  endsAt             DateTime
+  registrationOpensAt DateTime
+  registrationClosesAt DateTime
+  rules              String @default("")
+  refundPolicy       String @default("")
+  prizes             String @default("")
+  status             String @default("DRAFT")
+  announcement       String @default("")
+  version            Int @default(1)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  categories         TournamentCategory[]
+  @@index([clubId, status, startsAt])
+}
+
+model TournamentCategory {
+  id                 String @id @default(uuid())
+  eventId            String
+  name               String
+  format             String
+  capacity           Int @default(16)
+  entryFeeFils       Int @default(0)
+  eligibility        String @default("")
+  approvalRequired   Boolean @default(false)
+  waitlistEnabled    Boolean @default(true)
+  holdMinutes        Int @default(60)
+  groupCount         Int @default(2)
+  qualifiersPerGroup Int @default(2)
+  minRestMinutes     Int @default(30)
+  scoreRules         Json
+  tieBreakOrder      Json @default("[]")
+  status             String @default("REGISTRATION")
+  drawPublishedAt    DateTime?
+  winnersPublishedAt DateTime?
+  placements         Json @default("[]")
+  version            Int @default(1)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  event              TournamentEvent @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  entries            TournamentEntry[]
+  players            TournamentEntryPlayer[]
+  matches            TournamentMatch[]
+  @@index([eventId, status])
+}
+
+model TournamentEntry {
+  id                 String @id @default(uuid())
+  categoryId         String
+  captainId          String
+  partnerId          String
+  teamName           String
+  roster             Json
+  partnerStatus      String @default("INVITED")
+  approvalStatus     String @default("APPROVED")
+  paymentStatus      String @default("PENDING")
+  status             String @default("HELD")
+  amountFils         Int @default(0)
+  paymentMethod      String?
+  paymentReference   String?
+  holdExpiresAt      DateTime?
+  seed               Int?
+  checkedInAt        DateTime?
+  termsAcceptedAt    DateTime?
+  partnerAcceptedAt  DateTime?
+  requestKey         String
+  requestHash        String
+  notes              String @default("")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  category           TournamentCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  captain            User @relation("TournamentCaptain", fields: [captainId], references: [id], onDelete: Restrict)
+  partner            User @relation("TournamentPartner", fields: [partnerId], references: [id], onDelete: Restrict)
+  players            TournamentEntryPlayer[]
+  @@unique([captainId, requestKey])
+  @@index([categoryId, status, createdAt])
+  @@index([partnerId, partnerStatus])
+}
+
+// Only active rosters have rows here; withdrawals keep the historical roster.
+model TournamentEntryPlayer {
+  id         String @id @default(uuid())
+  categoryId String
+  entryId    String
+  userId     String
+  category   TournamentCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  entry      TournamentEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  user       User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  @@unique([categoryId, userId])
+  @@index([userId])
+}
+
+model TournamentMatch {
+  id              String @id @default(uuid())
+  categoryId      String
+  stage           String
+  group           String?
+  round           Int
+  position        Int
+  teamAId         String?
+  teamBId         String?
+  winnerId        String?
+  nextMatchId     String?
+  nextSlot        String?
+  status          String @default("PENDING")
+  outcome         String?
+  score           Json @default("[]")
+  courtId         String?
+  startsAt        DateTime?
+  endsAt          DateTime?
+  resultReason    String @default("")
+  approvedById    String?
+  approvedAt      DateTime?
+  version         Int @default(1)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  category        TournamentCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  @@unique([categoryId, stage, round, position])
+  @@index([courtId, startsAt, endsAt])
+  @@index([categoryId, status])
+}
+
+model LoyaltyProgram {
+  id        String @id @default(uuid())
+  clubId    String @unique
+  enabled   Boolean @default(false)
+  rules     Json
+  version   Int @default(1)
+  terms     String @default("")
+  enabledAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model LoyaltyRuleVersion {
+  id          String @id @default(uuid())
+  clubId      String
+  version     Int
+  enabled     Boolean
+  rules       Json
+  effectiveAt DateTime @default(now())
+  @@unique([clubId, version])
+  @@index([clubId, effectiveAt])
+}
+
+model LoyaltyAccount {
+  id          String @id @default(uuid())
+  clubId      String
+  userId      String
+  cardNumber  String @unique
+  cardStatus  String @default("ACTIVE")
+  status      String @default("ACTIVE")
+  debtPoints  Int @default(0)
+  termsVersion Int
+  birthday    String?
+  referralCode String @unique
+  referredById String?
+  enrolledAt  DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  ledger      LoyaltyLedger[]
+  lots        LoyaltyLot[]
+  redemptions  LoyaltyRedemption[]
+  user        User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  @@unique([clubId, userId])
+  @@index([clubId, status])
+}
+
+model LoyaltyLedger {
+  id             String @id @default(uuid())
+  accountId      String
+  kind           String
+  points         Int
+  qualifyingPoints Int @default(0)
+  sourceKey      String
+  reference      String?
+  reason         String
+  actorId        String?
+  metadata       Json @default("{}")
+  createdAt      DateTime @default(now())
+  activityAt     DateTime @default(now())
+  account        LoyaltyAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  lots           LoyaltyLot[]
+  @@unique([accountId, sourceKey])
+  @@index([accountId, createdAt])
+}
+
+model LoyaltyLot {
+  id              String @id @default(uuid())
+  accountId       String
+  ledgerId        String
+  remainingPoints Int
+  expiresAt       DateTime
+  account         LoyaltyAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  ledger          LoyaltyLedger @relation(fields: [ledgerId], references: [id], onDelete: Restrict)
+  @@index([accountId, expiresAt])
+}
+
+model LoyaltyReward {
+  id            String @id @default(uuid())
+  clubId        String
+  title         String
+  description   String @default("")
+  type          String @default("VOUCHER")
+  pointsCost    Int
+  valueFils     Int @default(0)
+  stock         Int @default(0)
+  perMemberLimit Int @default(1)
+  validityDays  Int @default(90)
+  startsAt      DateTime?
+  endsAt        DateTime?
+  terms         String @default("")
+  isActive      Boolean @default(false)
+  version       Int @default(1)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  redemptions   LoyaltyRedemption[]
+  @@index([clubId, isActive])
+}
+
+model LoyaltyRedemption {
+  id            String @id @default(uuid())
+  accountId     String
+  rewardId      String
+  code          String @unique
+  pointsCost    Int
+  rewardSnapshot Json
+  status        String @default("ISSUED")
+  expiresAt     DateTime
+  usedAt        DateTime?
+  requestKey    String
+  createdAt     DateTime @default(now())
+  account       LoyaltyAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  reward        LoyaltyReward @relation(fields: [rewardId], references: [id], onDelete: Restrict)
+  @@unique([accountId, requestKey])
+  @@index([accountId, status])
+}
+
+model LoyaltyCampaign {
+  id            String @id @default(uuid())
+  clubId        String
+  name          String
+  type          String
+  bonusPoints   Int @default(0)
+  multiplierBps Int @default(10000)
+  startsAt      DateTime
+  endsAt        DateTime
+  isActive      Boolean @default(false)
+  version       Int @default(1)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  @@index([clubId, isActive, startsAt, endsAt])
+}
+
+// Booking transitions enqueue reconciliation durably; work catches up after sleep.
+model GrowthJob {
+  id        String @id @default(uuid())
+  bookingId String @unique
+  revision  Int @default(1)
+  updatedAt DateTime @updatedAt
 }

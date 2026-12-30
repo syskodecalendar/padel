@@ -1,4 +1,5 @@
 import { prisma } from "../db.js";
+import { tournamentReservations } from "./growth/courtReservations.js";
 import { HttpError } from "../errors/httpError.js";
 import { leadTimeMinutesFromPolicy } from "./bookingPolicyService.js";
 import {
@@ -377,7 +378,7 @@ async function loadWindowContext(dateStr, clubId) {
   const leadMinutes = leadTimeMinutesFromPolicy(settings, null);
   const leadTimeCutoff = new Date(Date.now() + leadMinutes * 60_000);
 
-  const [templates, blocks, bookings] = await Promise.all([
+  const [templates, blocks, bookings, tournamentMatches] = await Promise.all([
     prisma.courtSlotTemplate.findMany({
       where: { courtId: { in: courtIds }, dayOfWeek, isActive: true }
     }),
@@ -395,7 +396,8 @@ async function loadWindowContext(dateStr, clubId) {
         startTime: { lt: dayEnd },
         endTime: { gt: dayStart }
       }
-    })
+    }),
+    tournamentReservations({courtIds,startTime:dayStart,endTime:dayEnd})
   ]);
 
   const blockedTemplateIds = new Set(
@@ -407,7 +409,7 @@ async function loadWindowContext(dateStr, clubId) {
 
   const courtWindows = courts.map((court) => {
     const courtTemplates = templates.filter((template) => template.courtId === court.id);
-    const courtBookings = bookings.filter((booking) => booking.courtId === court.id);
+    const courtBookings = [...bookings,...tournamentMatches].filter((booking) => booking.courtId === court.id);
     const segmentsByStart = buildCourtSegmentMap({
       dateStr,
       templates: courtTemplates,

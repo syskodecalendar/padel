@@ -1,4 +1,5 @@
 import { prisma } from "../db.js";
+import { tournamentReservations } from "./growth/courtReservations.js";
 import { HttpError } from "../errors/httpError.js";
 import { buildCourtSegmentMap, buildEndTimeIso, buildStartTimeIso } from "./bookingWindowService.js";
 
@@ -16,7 +17,7 @@ async function loadSlotContext({ courtId, startTime, endTime, excludeBookingId }
   const dayStart = new Date(Date.UTC(startTime.getUTCFullYear(), startTime.getUTCMonth(), startTime.getUTCDate()));
   const dayEnd = new Date(Date.UTC(startTime.getUTCFullYear(), startTime.getUTCMonth(), startTime.getUTCDate() + 1));
 
-  const [templates, blocks, bookings] = await Promise.all([
+  const [templates, blocks, bookings, tournamentMatches] = await Promise.all([
     prisma.courtSlotTemplate.findMany({
       where: { courtId, dayOfWeek, isActive: true }
     }),
@@ -35,7 +36,8 @@ async function loadSlotContext({ courtId, startTime, endTime, excludeBookingId }
         endTime: { gt: startTime },
         ...(excludeBookingId ? { id: { not: excludeBookingId } } : {})
       }
-    })
+    }),
+    tournamentReservations({courtIds:[courtId],startTime,endTime})
   ]);
 
   const blockedTemplateIds = new Set(
@@ -50,7 +52,7 @@ async function loadSlotContext({ courtId, startTime, endTime, excludeBookingId }
     templates,
     blockedTemplateIds,
     blockedCourtIds,
-    bookings
+    bookings:[...bookings,...tournamentMatches]
   });
 
   return { dateStr, segmentsByStart, templates };

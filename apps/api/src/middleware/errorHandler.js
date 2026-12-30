@@ -68,6 +68,9 @@ function mapRateLimitError(error) {
 }
 
 export function mapErrorForResponse(error) {
+  if (/GROWTH_SCHEDULE_CONFLICT/.test(String(error?.message))) {
+    return HttpError.conflict("The court or a player is already reserved for this time. Refresh availability.", "SCHEDULE_CONFLICT");
+  }
   if (error instanceof HttpError) return error;
 
   const jsonErr = mapJsonSyntaxError(error);

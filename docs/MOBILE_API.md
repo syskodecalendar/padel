@@ -1,5 +1,8 @@
 # Mobile API v1
 
+Tournament and loyalty endpoints are documented in [GROWTH_API.md](GROWTH_API.md),
+including implemented capabilities and payment/checkout boundaries.
+
 Render base URL: `https://YOUR_API_SERVICE.onrender.com/api/mobile/v1`.
 Replace the hostname with the actual service URL from Render.
 No shared demo customer account is created on Render; use your own registered staging customer.

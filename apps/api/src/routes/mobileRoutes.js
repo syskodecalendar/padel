@@ -9,8 +9,10 @@ import paymentRoutes from "./paymentRoutes.js";
 import settingsRoutes from "./settingsRoutes.js";
 import aboutFacilityRoutes from "./aboutFacilityRoutes.js";
 import fileRoutes from "./fileRoutes.js";
+import growthMobileRoutes from "./growthMobileRoutes.js";
 
 const router = createRouter();
+router.use(growthMobileRoutes);
 
 // Expose the customer contract explicitly. New administrative routes do not
 // automatically become part of the mobile API.

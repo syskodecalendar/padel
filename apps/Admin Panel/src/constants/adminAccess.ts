@@ -4,6 +4,8 @@ export const ADMIN_PAGE_DEFS = [
   { key: 'courts', label: 'Courts', path: '/courts' },
   { key: 'schedule', label: 'Schedule', path: '/schedule' },
   { key: 'bookings', label: 'Bookings', path: '/bookings' },
+  { key: 'tournaments', label: 'Tournaments', path: '/tournaments' },
+  { key: 'loyalty', label: 'Loyalty & Rewards', path: '/loyalty' },
   { key: 'members', label: 'User Management', path: '/members' },
   { key: 'admin_management', label: 'Admin Management', path: '/admin-management' },
   { key: 'payments', label: 'Payments', path: '/payments' },
@@ -25,6 +27,8 @@ const KEY_TO_LABEL = Object.fromEntries(ADMIN_PAGE_DEFS.map((d) => [d.key, d.lab
 
 /** Legacy seed / older rows used a mix of short keys; normalize to canonical keys. */
 const LEGACY_KEY_ALIASES: Record<string, AdminPageKey> = {
+  tournaments: 'tournaments',
+  loyalty: 'loyalty',
   dashboard: 'dashboard',
   courts: 'courts',
   schedule: 'schedule',

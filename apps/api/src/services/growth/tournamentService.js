@@ -1,0 +1,361 @@
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { prisma } from "../../db.js";
+import { audit, check, expectVersion, growthTx, notifyUsers, requestHash } from "./common.js";
+import { DEFAULT_SCORE_RULES, drawPlan, qualifierKnockoutPlan, standings, validateScore } from "./tournamentEngine.js";
+import { tournamentAwards, reverseTournamentAwards } from "./loyaltyService.js";
+
+const text = max => z.string().trim().max(max);
+const instant = z.string().datetime({ offset: true });
+const scoreRules = z.object({ bestOf: z.union([z.literal(1), z.literal(3)]), gamesPerSet: z.union([z.literal(4),z.literal(6)]), finalSetMatchTiebreak: z.boolean(), goldenPoint: z.boolean() }).strict();
+export const eventSchema = z.object({
+  title: text(140).min(3), description: text(8000).default(""), venue: text(200).default(""), bannerUrl: z.union([z.string().url().refine(s=>s.startsWith('https://')),z.literal("")]).optional(),
+  startsAt: instant, endsAt: instant, registrationOpensAt: instant, registrationClosesAt: instant,
+  rules: text(12000).default(""), refundPolicy: text(4000).default(""), prizes: text(4000).default(""), announcement: text(4000).default(""),
+  version: z.number().int().positive().optional()
+}).strict().superRefine((v,ctx)=> {
+  if (Date.parse(v.endsAt)<=Date.parse(v.startsAt)) ctx.addIssue({code:'custom',message:'Event end must follow its start',path:['endsAt']});
+  if (Date.parse(v.registrationClosesAt)<=Date.parse(v.registrationOpensAt) || Date.parse(v.registrationClosesAt)>Date.parse(v.startsAt)) ctx.addIssue({code:'custom',message:'Registration must close after opening and no later than the event start',path:['registrationClosesAt']});
+});
+export const categorySchema = z.object({
+  name: text(100).min(2), format: z.enum(["KNOCKOUT","ROUND_ROBIN","GROUP_KNOCKOUT"]), capacity: z.number().int().min(2).max(128),
+  entryFeeFils: z.number().int().min(0).max(10000000), eligibility: text(4000).default(""), approvalRequired: z.boolean().default(false), waitlistEnabled: z.boolean().default(true),
+  holdMinutes: z.number().int().min(15).max(10080).default(60), groupCount: z.number().int().min(2).max(16).default(2), qualifiersPerGroup: z.number().int().min(1).max(8).default(2),
+  minRestMinutes: z.number().int().min(0).max(240).default(30), scoreRules: scoreRules.default(DEFAULT_SCORE_RULES), version: z.number().int().positive().optional()
+}).strict().superRefine((v,ctx)=>{if(v.format==='ROUND_ROBIN'&&v.capacity>32)ctx.addIssue({code:'custom',message:'Round robin supports up to 32 teams',path:['capacity']});});
+export const entrySchema = z.object({ categoryId: z.string().min(1), teamName: text(100).min(2), partnerEmail: z.string().email().transform(s=>s.toLowerCase()),
+  captainId: z.string().optional(), acceptedTerms: z.literal(true), partnerConsentRecorded: z.boolean().optional(), notes: text(2000).default("") }).strict();
+export const entryActionSchema = z.object({ action: z.enum(['APPROVE','REJECT','PROMOTE','CASH_RECEIVED','WAIVE','WITHDRAW','REFUND_RECORDED','CHECK_IN','SEED']), reason: text(2000).min(3), reference: text(120).optional(), seed: z.number().int().min(1).max(128).optional() }).strict();
+
+const fullCategory = { event: true, entries: { orderBy: { createdAt: "asc" } }, matches: { orderBy: [{stage:'asc'},{round:'asc'},{position:'asc'}] } };
+export async function eventFor(tx, clubId, id) {
+  const row = await tx.tournamentEvent.findFirst({ where: { id, clubId } });
+  check(row, "EVENT_NOT_FOUND", "Tournament not found", 404); return row;
+}
+export async function categoryFor(tx, clubId, id) {
+  const row = await tx.tournamentCategory.findFirst({ where: { id, event: { clubId } }, include: fullCategory });
+  check(row, "CATEGORY_NOT_FOUND", "Category not found", 404); return row;
+}
+const visibleEvent = event => ['PUBLISHED','ARCHIVED'].includes(event.status);
+const publicEntry = row => ({ id: row.id, categoryId: row.categoryId, teamName: row.teamName, seed: row.seed });
+const publicMatch = row => { const {approvedById,resultReason,...safe}=row;return safe; };
+
+export async function saveEvent(clubId, actor, input, id) {
+  const parsed = eventSchema.parse(input);
+  const {version,...values} = parsed;
+  const data = {...values, bannerUrl: values.bannerUrl || null, startsAt:new Date(values.startsAt),endsAt:new Date(values.endsAt),registrationOpensAt:new Date(values.registrationOpensAt),registrationClosesAt:new Date(values.registrationClosesAt)};
+  return growthTx(clubId, async tx=>{
+    const old = id ? await eventFor(tx,clubId,id) : null;
+    if(old) {
+      expectVersion(old,version);
+      check(!['CANCELLED','ARCHIVED'].includes(old.status),'EVENT_LOCKED','Cancelled or archived events are read-only');
+      const drawn = await tx.tournamentCategory.count({where:{eventId:id,drawPublishedAt:{not:null}}});
+      if(drawn) check(['startsAt','endsAt','registrationOpensAt','registrationClosesAt','rules','refundPolicy'].every(key=>String(old[key] instanceof Date?old[key].toISOString():old[key])===String(data[key] instanceof Date?data[key].toISOString():data[key])),'RULES_LOCKED','Published draws freeze event dates, registration and rules');
+    }
+    const saved = old ? await tx.tournamentEvent.update({where:{id},data:{...data,version:{increment:1}}}) : await tx.tournamentEvent.create({data:{...data,clubId}});
+    await audit(tx,actor,clubId,old?'UPDATE':'CREATE','TournamentEvent',saved.id,{title:saved.title});return saved;
+  });
+}
+
+export async function eventAction(clubId,actor,id,{action,version,reason}) {
+  return growthTx(clubId,async tx=>{
+    const event=await eventFor(tx,clubId,id);expectVersion(event,version);
+    check(['PUBLISH','CANCEL','ARCHIVE'].includes(action),'INVALID_ACTION','Unknown event action',400);
+    if(action==='PUBLISH') {
+      check(event.status==='DRAFT','EVENT_LOCKED','Only draft events can be published');
+      check(event.rules.trim()&&event.refundPolicy.trim(),'RULES_REQUIRED','Add event rules and the cancellation/refund policy before publishing',400);
+      check(await tx.tournamentCategory.count({where:{eventId:id}}),'CATEGORY_REQUIRED','Add at least one category');
+    }
+    if(action==='CANCEL') {
+      check(!['CANCELLED','ARCHIVED'].includes(event.status),'EVENT_LOCKED','Event is already closed');
+      check(reason?.trim().length>=3,'REASON_REQUIRED','Record a cancellation reason',400);
+      const entries=await tx.tournamentEntry.findMany({where:{category:{eventId:id},status:{in:['HELD','OFFERED','CONFIRMED','WAITLIST']}}});
+      const categories=await tx.tournamentCategory.findMany({where:{eventId:id},select:{id:true}});
+      for(const category of categories)await reverseTournamentAwards(tx,clubId,category.id);
+      for(const entry of entries) await withdraw(tx,entry,reason);
+      await tx.tournamentMatch.updateMany({where:{category:{eventId:id},status:{not:'COMPLETED'}},data:{status:'CANCELLED',courtId:null,startsAt:null,endsAt:null}});
+      await tx.tournamentCategory.updateMany({where:{eventId:id},data:{status:'CANCELLED',winnersPublishedAt:null}});
+      await notifyUsers(tx,clubId,entries.flatMap(e=>[e.captainId,e.partnerId]),'Tournament cancelled',`${event.title}: ${reason}`,{eventId:id});
+    }
+    if(action==='ARCHIVE')check(!(await tx.tournamentCategory.count({where:{eventId:id,status:{notIn:['COMPLETED','CANCELLED']}}})),'EVENT_INCOMPLETE','Complete or cancel every category before archiving');
+    const row=await tx.tournamentEvent.update({where:{id},data:{status:{PUBLISH:'PUBLISHED',CANCEL:'CANCELLED',ARCHIVE:'ARCHIVED'}[action],version:{increment:1}}});
+    await audit(tx,actor,clubId,action,'TournamentEvent',id,{reason:reason??null});return row;
+  });
+}
+
+export async function saveCategory(clubId,actor,eventId,input,id) {
+  const {version,...data}=categorySchema.parse(input);
+  return growthTx(clubId,async tx=>{
+    const event=await eventFor(tx,clubId,eventId);
+    check(!['CANCELLED','ARCHIVED'].includes(event.status),'EVENT_LOCKED','This event is read-only');
+    if(id){const old=await categoryFor(tx,clubId,id);check(old.eventId===eventId,'CATEGORY_NOT_FOUND','Category not found',404);expectVersion(old,version);
+      check(!old.matches.length&&!old.entries.length,'CATEGORY_LOCKED','Category rules and fees lock after the first entry; create a new category instead');}
+    const row=id?await tx.tournamentCategory.update({where:{id},data:{...data,version:{increment:1}}}):await tx.tournamentCategory.create({data:{...data,eventId}});
+    await audit(tx,actor,clubId,id?'UPDATE':'CREATE','TournamentCategory',row.id,{name:row.name});return row;
+  });
+}
+
+export async function expireEntryHolds(tx, categoryId) {
+  const expired=await tx.tournamentEntry.findMany({where:{categoryId,status:{in:['HELD','OFFERED']},holdExpiresAt:{lte:new Date()}}});
+  for(const e of expired){await tx.tournamentEntryPlayer.deleteMany({where:{entryId:e.id}});await tx.tournamentEntry.update({where:{id:e.id},data:{status:'EXPIRED'}});}
+}
+function confirmedState(entry) {
+  return entry.partnerStatus==='ACCEPTED'&&entry.approvalStatus==='APPROVED'&&['CONFIRMED','WAIVED','NOT_REQUIRED'].includes(entry.paymentStatus)?'CONFIRMED':'HELD';
+}
+async function refreshEntry(tx, entry) {
+  const status=confirmedState(entry);
+  const row=await tx.tournamentEntry.update({where:{id:entry.id},data:{status,holdExpiresAt:status==='CONFIRMED'?null:entry.holdExpiresAt}});
+  if(status==='CONFIRMED'&&entry.status!=='CONFIRMED') {
+    const category=await tx.tournamentCategory.findUnique({where:{id:entry.categoryId},include:{event:true}});
+    await notifyUsers(tx,category.event.clubId,[entry.captainId,entry.partnerId],'Tournament entry confirmed',`${entry.teamName} is confirmed for ${category.event.title} — ${category.name}.`,{eventId:category.eventId,entryId:entry.id});
+  }
+  return row;
+}
+
+export async function createEntry(clubId, actor, input, key, staff=false) {
+  const data=entrySchema.parse(input);const captainId=staff?data.captainId:actor.id;
+  check(captainId,'CAPTAIN_REQUIRED','Select the team captain',400);
+  check(!staff||!data.partnerConsentRecorded||data.notes.trim().length>=3,'CONSENT_REASON_REQUIRED','Record how both players accepted the entry',400);
+  const hash=requestHash({...data,captainId,staff});
+  return growthTx(clubId,async tx=>{
+    const prior=await tx.tournamentEntry.findUnique({where:{captainId_requestKey:{captainId,requestKey:key}}});
+    if(prior){check(prior.requestHash===hash,'IDEMPOTENCY_CONFLICT','This key was already used with different entry details');return prior;}
+    const category=await categoryFor(tx,clubId,data.categoryId), event=category.event;
+    check(event.status==='PUBLISHED'&&category.status==='REGISTRATION','REGISTRATION_CLOSED','Registration is not open');
+    const now=new Date();
+    check(staff||now>=event.registrationOpensAt&&now<event.registrationClosesAt,'REGISTRATION_CLOSED','Registration is outside its published window');
+    await expireEntryHolds(tx,category.id);
+    const users=await tx.user.findMany({where:{clubId,role:{in:['MEMBER','GUEST']},OR:[{id:captainId},{email:{equals:data.partnerEmail,mode:'insensitive'}}]},select:{id:true,email:true,fullName:true}});
+    const captain=users.find(u=>u.id===captainId),partner=users.find(u=>u.email.toLowerCase()===data.partnerEmail);
+    check(captain&&partner&&captain.id!==partner.id,'PARTNER_UNAVAILABLE','Select two different registered customers in this club. Your partner may need to create an account first.',400);
+    const playerIds=[captain.id,partner.id];
+    check(!(await tx.tournamentEntryPlayer.count({where:{categoryId:category.id,userId:{in:playerIds}}})),'PLAYER_ALREADY_ENTERED','A player already has an active entry or waitlist place in this category');
+    const active=await tx.tournamentEntry.count({where:{categoryId:category.id,status:{in:['HELD','OFFERED','CONFIRMED']}}});
+    const waiting=active>=category.capacity;
+    check(!waiting||category.waitlistEnabled,'ENTRY_FULL','This category is full');
+    const accepted=staff&&data.partnerConsentRecorded===true;
+    const entry=await tx.tournamentEntry.create({data:{categoryId:category.id,captainId,partnerId:partner.id,teamName:data.teamName,roster:[{id:captain.id,name:captain.fullName},{id:partner.id,name:partner.fullName}],
+      partnerStatus:accepted?'ACCEPTED':'INVITED',partnerAcceptedAt:accepted?now:null,approvalStatus:category.approvalRequired?'PENDING':'APPROVED',paymentStatus:category.entryFeeFils===0?'NOT_REQUIRED':'PENDING',
+      status:waiting?'WAITLIST':'HELD',amountFils:category.entryFeeFils,holdExpiresAt:waiting?null:new Date(now.getTime()+category.holdMinutes*60000),termsAcceptedAt:now,
+      requestKey:key,requestHash:hash,notes:data.notes,players:{create:playerIds.map(userId=>({userId,categoryId:category.id}))}}});
+    await audit(tx,actor,clubId,'REGISTER','TournamentEntry',entry.id,{staff,partnerConsentRecorded:accepted,waitlisted:waiting});
+    await notifyUsers(tx,clubId,[partner.id],'Tournament partner invitation',`${captain.fullName} invited you to ${data.teamName} in ${event.title}. Sign in to accept or decline.`,{eventId:event.id,entryId:entry.id});
+    return waiting?entry:refreshEntry(tx,entry);
+  });
+}
+
+async function withdraw(tx,entry,reason) {
+  await tx.tournamentEntryPlayer.deleteMany({where:{entryId:entry.id}});
+  return tx.tournamentEntry.update({where:{id:entry.id},data:{status:'WITHDRAWN',holdExpiresAt:null,paymentStatus:entry.paymentStatus==='CONFIRMED'?'REFUND_DUE':entry.paymentStatus,notes:`${entry.notes}\n${reason}`.trim()}});
+}
+export async function respondInvitation(clubId,actor,id,accept) {
+  return growthTx(clubId,async tx=>{
+    const entry=await tx.tournamentEntry.findFirst({where:{id,partnerId:actor.id,category:{event:{clubId}}}});
+    check(entry,'ENTRY_NOT_FOUND','Invitation not found',404);
+    await expireEntryHolds(tx,entry.categoryId);
+    const current=await tx.tournamentEntry.findUnique({where:{id}});
+    check(['HELD','OFFERED','WAITLIST'].includes(current.status),'ENTRY_CLOSED','This invitation is no longer active');
+    if(current.partnerStatus==='ACCEPTED'&&accept)return current;
+    if(!accept){await audit(tx,actor,clubId,'DECLINE','TournamentEntry',id);return withdraw(tx,current,'Partner declined invitation');}
+    const updated=await tx.tournamentEntry.update({where:{id},data:{partnerStatus:'ACCEPTED',partnerAcceptedAt:new Date()}});
+    await audit(tx,actor,clubId,'ACCEPT','TournamentEntry',id);
+    return ['WAITLIST','OFFERED'].includes(current.status)?updated:refreshEntry(tx,updated);
+  });
+}
+
+export async function entryAction(clubId,actor,id,input,staff=true) {
+  const data=entryActionSchema.parse(input);
+  return growthTx(clubId,async tx=>{
+    const entry=await tx.tournamentEntry.findFirst({where:{id,category:{event:{clubId}}},include:{category:{include:{event:true}}}});
+    check(entry&&(staff||[entry.captainId,entry.partnerId].includes(actor.id)),'ENTRY_NOT_FOUND','Entry not found',404);
+    const c=entry.category;
+    if(!staff) check(data.action==='WITHDRAW'&&new Date()<c.event.registrationClosesAt&&!c.drawPublishedAt,'WITHDRAWAL_REQUIRES_CLUB','Contact the club to withdraw after the registration cutoff',403);
+    if(data.action==='REFUND_RECORDED'){
+      check(entry.paymentStatus==='REFUND_DUE','REFUND_NOT_DUE','This entry has no outstanding refund');check(data.reference,'REFERENCE_REQUIRED','Record an actual external refund reference',400);
+      const row=await tx.tournamentEntry.update({where:{id},data:{paymentStatus:'REFUNDED',paymentReference:data.reference}});await audit(tx,actor,clubId,data.action,'TournamentEntry',id,data);return row;
+    }
+    if(data.action==='CHECK_IN'){check(entry.status==='CONFIRMED','ENTRY_NOT_CONFIRMED','Only confirmed players can check in');const row=await tx.tournamentEntry.update({where:{id},data:{checkedInAt:new Date()}});await audit(tx,actor,clubId,data.action,'TournamentEntry',id,data);return row;}
+    check(c.status==='REGISTRATION','DRAW_LOCKED','The draw has locked the roster. Resolve withdrawals as a match walkover or contact the organizer.');
+    await expireEntryHolds(tx,c.id);
+    const current=await tx.tournamentEntry.findUnique({where:{id}});
+    check(['CONFIRMED','HELD','OFFERED','WAITLIST'].includes(current.status),'ENTRY_CLOSED','This entry is no longer active');
+    if(['REJECT','WITHDRAW'].includes(data.action)){await audit(tx,actor,clubId,data.action,'TournamentEntry',id,data);return withdraw(tx,current,data.reason);}
+    if(data.action==='PROMOTE'){
+      check(current.status==='WAITLIST','NOT_WAITLISTED','Only waitlisted teams can be promoted');
+      const count=await tx.tournamentEntry.count({where:{categoryId:c.id,status:{in:['CONFIRMED','HELD','OFFERED']}}});check(count<c.capacity,'ENTRY_FULL','No place is available');
+      const row=await tx.tournamentEntry.update({where:{id},data:{status:'OFFERED',holdExpiresAt:new Date(Date.now()+c.holdMinutes*60000)}});
+      await notifyUsers(tx,clubId,[entry.captainId,entry.partnerId],'Tournament place available',`A place is available for ${entry.teamName}. Accept your partner invitation and settle any fee before the displayed deadline.`,{entryId:id});
+      await audit(tx,actor,clubId,data.action,'TournamentEntry',id,data);return row;
+    }
+    check(!['WAITLIST','OFFERED'].includes(current.status),'WAITLIST_ACCEPTANCE_REQUIRED','The captain must accept a promoted place before approvals or payments');
+    const update={};
+    if(data.action==='APPROVE'){update.approvalStatus='APPROVED';update.holdExpiresAt=new Date(Date.now()+c.holdMinutes*60000);}
+    if(data.action==='CASH_RECEIVED'||data.action==='WAIVE'){
+      check(current.partnerStatus==='ACCEPTED'&&current.approvalStatus==='APPROVED','ENTRY_NOT_READY','Partner acceptance and eligibility approval are required before recording payment');
+      check(current.paymentStatus==='PENDING','PAYMENT_ALREADY_RECORDED','Payment is already settled');
+      update.paymentStatus=data.action==='WAIVE'?'WAIVED':'CONFIRMED';update.paymentMethod=data.action==='WAIVE'?'WAIVED':'CASH';update.paymentReference=data.reference||null;
+    }
+    if(data.action==='SEED'){check(data.seed,'SEED_REQUIRED','Provide a seed number',400);check(!(await tx.tournamentEntry.count({where:{categoryId:c.id,seed:data.seed,id:{not:id},status:{in:['CONFIRMED','HELD']}}})),'DUPLICATE_SEED','Seed number is already assigned');update.seed=data.seed;}
+    const row=await tx.tournamentEntry.update({where:{id},data:update});await audit(tx,actor,clubId,data.action,'TournamentEntry',id,data);return refreshEntry(tx,row);
+  });
+}
+
+async function persistMatches(tx,categoryId,plan) {
+  const ids=new Map(plan.map(m=>[m.key,randomUUID()]));
+  for(const m of plan){const{key,nextKey,...data}=m;await tx.tournamentMatch.create({data:{...data,id:ids.get(key),categoryId,nextMatchId:ids.get(nextKey)??null}});}
+  // Explicit first-round byes only; later empty slots are unresolved feeders.
+  for(const m of plan.filter(m=>m.stage==='KNOCKOUT'&&m.round===1&&Boolean(m.teamAId)!==Boolean(m.teamBId))){
+    const winnerId=m.teamAId||m.teamBId;
+    await tx.tournamentMatch.update({where:{id:ids.get(m.key)},data:{status:'COMPLETED',outcome:'BYE',winnerId}});
+    if(m.nextKey)await tx.tournamentMatch.update({where:{id:ids.get(m.nextKey)},data:{[m.nextSlot==='A'?'teamAId':'teamBId']:winnerId}});
+  }
+}
+
+export async function makeDraw(clubId,actor,id,{version,preview=false,random=true}) {
+  return growthTx(clubId,async tx=>{
+    const c=await categoryFor(tx,clubId,id);expectVersion(c,version);
+    check(c.event.status==='PUBLISHED','EVENT_NOT_PUBLISHED','Publish this event first');
+    check(c.status==='REGISTRATION'&&!c.matches.length,'DRAW_EXISTS','A draw already exists or this category is closed');
+    await expireEntryHolds(tx,id);
+    check(!(await tx.tournamentEntry.count({where:{categoryId:id,status:{in:['HELD','OFFERED']}}})),'PENDING_ENTRIES','Approve, settle, withdraw or expire provisional entries before making the draw');
+    const entries=c.entries.filter(e=>e.status==='CONFIRMED');check(entries.length>=2,'TEAMS_REQUIRED','At least two confirmed teams are required');
+    const plan=drawPlan(c,entries,random);if(preview)return plan;
+    await persistMatches(tx,id,plan.matches);
+    await tx.tournamentCategory.update({where:{id},data:{status:'DRAW_READY',version:{increment:1}}});
+    await audit(tx,actor,clubId,'GENERATE_DRAW','TournamentCategory',id,{random,teams:entries.length});
+    return categoryFor(tx,clubId,id);
+  });
+}
+
+export async function categoryAction(clubId,actor,id,{action,version,reason,order}) {
+  return growthTx(clubId,async tx=>{
+    const c=await categoryFor(tx,clubId,id);expectVersion(c,version);
+    if(action==='PUBLISH_DRAW'){
+      check(c.status==='DRAW_READY'&&c.matches.length,'DRAW_NOT_READY','Generate the draw first');
+      await tx.tournamentCategory.update({where:{id},data:{status:'DRAW_PUBLISHED',drawPublishedAt:new Date(),version:{increment:1}}});
+      await notifyUsers(tx,clubId,c.entries.filter(e=>e.status==='CONFIRMED').flatMap(e=>[e.captainId,e.partnerId]),'Tournament draw published',`The draw for ${c.event.title} — ${c.name} is ready.`,{eventId:c.eventId,categoryId:id});
+    }else if(action==='RESOLVE_TIE'){
+      check(reason?.trim().length>=3&&Array.isArray(order),'REASON_REQUIRED','Supply an ordered list of entry IDs and an official reason',400);
+      const ids=c.entries.filter(e=>e.status==='CONFIRMED').map(e=>e.id);
+      check(order.length===ids.length&&new Set(order).size===ids.length&&order.every(x=>ids.includes(x)),'INVALID_ORDER','Include every confirmed entry exactly once',400);
+      check(!c.matches.some(m=>m.stage==='KNOCKOUT')||c.format==='ROUND_ROBIN','KNOCKOUT_LOCKED','Qualifiers are already locked into the knockout draw');
+      await tx.tournamentCategory.update({where:{id},data:{tieBreakOrder:order,version:{increment:1}}});
+      await progressCategory(tx,id);
+    }else if(action==='PUBLISH_WINNERS'){
+      check(c.status==='COMPLETED'&&Array.isArray(c.placements)&&c.placements.length,'RESULTS_INCOMPLETE','Complete all matches and resolve standings first');
+      check(!c.winnersPublishedAt,'ALREADY_PUBLISHED','Winners have already been published');
+      await tournamentAwards(tx,clubId,c);
+      await tx.tournamentCategory.update({where:{id},data:{winnersPublishedAt:new Date(),version:{increment:1}}});
+      const winner=c.placements[0];
+      await notifyUsers(tx,clubId,c.entries.filter(e=>e.status==='CONFIRMED').flatMap(e=>[e.captainId,e.partnerId]),'Tournament winners announced',`${winner.teamName} won ${c.event.title} — ${c.name}.`,{eventId:c.eventId,categoryId:id});
+    }else if(action==='RESET_DRAFT_DRAW'){
+      check(c.status==='DRAW_READY'&&!c.drawPublishedAt,'DRAW_LOCKED','Only an unpublished draw may be reset');
+      await tx.tournamentMatch.deleteMany({where:{categoryId:id}});
+      await tx.tournamentCategory.update({where:{id},data:{status:'REGISTRATION',version:{increment:1}}});
+    }else check(false,'INVALID_ACTION','Unknown category action',400);
+    await audit(tx,actor,clubId,action,'TournamentCategory',id,{reason:reason??null,order:order??null});return categoryFor(tx,clubId,id);
+  });
+}
+
+export function categoryStandings(c) {
+  const groups=[...new Set(c.matches.filter(m=>m.stage==='GROUP').map(m=>m.group))].sort();
+  return groups.map(group=>{const matches=c.matches.filter(m=>m.stage==='GROUP'&&m.group===group);const ids=new Set(matches.flatMap(m=>[m.teamAId,m.teamBId]));return{group,rows:standings(c.entries.filter(e=>ids.has(e.id)),matches,c.tieBreakOrder)};});
+}
+async function progressCategory(tx,id) {
+  const c=await tx.tournamentCategory.findUnique({where:{id},include:fullCategory});
+  const groupMatches=c.matches.filter(m=>m.stage==='GROUP'),ko=c.matches.filter(m=>m.stage==='KNOCKOUT');
+  const groupDone=groupMatches.length>0&&groupMatches.every(m=>m.status==='COMPLETED');
+  if(c.format==='GROUP_KNOCKOUT'&&groupDone&&!ko.length){
+    const tables=categoryStandings(c);
+    if(tables.some(t=>t.rows.slice(0,c.qualifiersPerGroup+1).some(r=>r.unresolvedTie)))return;
+    // Cross-group first versus second, then subsequent qualifying positions.
+    const qualifiers=[];
+    for(let rank=0;rank<c.qualifiersPerGroup;rank++)for(const table of tables){const row=table.rows[rank];if(row)qualifiers.push({id:row.entryId,group:table.group});}
+    check(qualifiers.length>=2,'QUALIFIERS_REQUIRED','At least two qualifiers are required');
+    await persistMatches(tx,id,qualifierKnockoutPlan(qualifiers));
+    return;
+  }
+  let placements=[];
+  if(c.format==='ROUND_ROBIN'&&groupDone){const rows=categoryStandings(c)[0].rows;if(rows.some(r=>r.unresolvedTie))return;placements=rows.map((r,i)=>({position:i+1,entryId:r.entryId,teamName:r.teamName}));}
+  else if(ko.length){const final=ko.find(m=>!m.nextMatchId);if(final?.status==='COMPLETED'){
+    const loser=final.winnerId===final.teamAId?final.teamBId:final.teamAId;
+    placements=[final.winnerId,loser].filter(Boolean).map((entryId,i)=>({position:i+1,entryId,teamName:c.entries.find(e=>e.id===entryId)?.teamName??''}));
+  }}
+  if(placements.length)await tx.tournamentCategory.update({where:{id},data:{status:'COMPLETED',placements,version:{increment:1}}});
+}
+
+export const scheduleSchema=z.object({courtId:z.string().min(1).nullable(),startsAt:instant.nullable(),durationMinutes:z.number().int().min(15).max(240).default(90),version:z.number().int().positive()}).strict();
+export async function scheduleMatch(clubId,actor,id,input) {
+  const data=scheduleSchema.parse(input);
+  return growthTx(clubId,async tx=>{
+    const m=await tx.tournamentMatch.findFirst({where:{id,category:{event:{clubId}}},include:{category:{include:{event:true}}}});
+    check(m,'MATCH_NOT_FOUND','Match not found',404);expectVersion(m,data.version);
+    check(!['COMPLETED','CANCELLED'].includes(m.status),'MATCH_LOCKED','Completed or cancelled matches cannot be rescheduled');
+    check(m.category.drawPublishedAt,'DRAW_NOT_PUBLISHED','Publish the draw before scheduling');
+    const start=data.startsAt?new Date(data.startsAt):null,end=start?new Date(start.getTime()+data.durationMinutes*60000):null;
+    check(Boolean(start)===Boolean(data.courtId),'SCHEDULE_REQUIRED','Supply both court and start, or clear both',400);
+    if(start){const court=await tx.court.findFirst({where:{id:data.courtId,clubId,isActive:true}});check(court,'COURT_NOT_FOUND','Active court not found in this club',404);check(start>=m.category.event.startsAt&&end<=m.category.event.endsAt,'OUTSIDE_EVENT','Match must fit within the event dates',400);}
+    const row=await tx.tournamentMatch.update({where:{id},data:{courtId:data.courtId,startsAt:start,endsAt:end,status:start?'SCHEDULED':'PENDING',version:{increment:1}}});
+    await audit(tx,actor,clubId,'SCHEDULE','TournamentMatch',id,{courtId:data.courtId,startsAt:data.startsAt});
+    const entries=await tx.tournamentEntry.findMany({where:{id:{in:[m.teamAId,m.teamBId].filter(Boolean)}}});
+    await notifyUsers(tx,clubId,entries.flatMap(e=>[e.captainId,e.partnerId]),'Tournament match schedule updated',start?`Your match is scheduled for ${start.toISOString()} (${m.category.event.timezone}).`:'Your match schedule has been cleared. Watch for an update.',{eventId:m.category.eventId,matchId:id});return row;
+  });
+}
+
+export const resultSchema=z.object({version:z.number().int().positive(),outcome:z.enum(['PLAYED','WALKOVER','RETIRED']),score:z.array(z.tuple([z.number().int(),z.number().int()])).max(3).default([]),winnerId:z.string().optional(),reason:text(2000).min(3)}).strict();
+export async function approveResult(clubId,actor,id,input) {
+  const data=resultSchema.parse(input);
+  return growthTx(clubId,async tx=>{
+    const m=await tx.tournamentMatch.findFirst({where:{id,category:{event:{clubId}}},include:{category:true}});
+    check(m,'MATCH_NOT_FOUND','Match not found',404);expectVersion(m,data.version);
+    const c=m.category;
+    check(c.drawPublishedAt&&!['CANCELLED'].includes(c.status),'DRAW_NOT_PUBLISHED','Publish the draw first');
+    check(m.teamAId&&m.teamBId,'OPPONENT_PENDING','Both opponents must be known');
+    check(m.outcome!=='BYE','BYE_LOCKED','A bye cannot be scored');
+    check(m.status!=='COMPLETED','RESULT_LOCKED','Approved results are locked; use the controlled reopen action before correcting');
+    let winnerId=data.winnerId;
+    if(data.outcome==='PLAYED'){const result=validateScore(data.score,c.scoreRules);winnerId=result.winnerSlot==='A'?m.teamAId:m.teamBId;}
+    else check([m.teamAId,m.teamBId].includes(winnerId),'WINNER_REQUIRED','Select the winning team',400);
+    const row=await tx.tournamentMatch.update({where:{id},data:{status:'COMPLETED',outcome:data.outcome,score:data.outcome==='PLAYED'?data.score:[],winnerId,resultReason:data.reason,approvedById:actor.id,approvedAt:new Date(),version:{increment:1}}});
+    if(m.nextMatchId){const next=await tx.tournamentMatch.findUnique({where:{id:m.nextMatchId}});check(next.status!=='COMPLETED','DEPENDENT_MATCH_STARTED','A dependent match is already completed');await tx.tournamentMatch.update({where:{id:m.nextMatchId},data:{[m.nextSlot==='A'?'teamAId':'teamBId']:winnerId,version:{increment:1}}});}
+    if(c.status==='DRAW_PUBLISHED')await tx.tournamentCategory.update({where:{id:c.id},data:{status:'IN_PROGRESS',version:{increment:1}}});
+    await progressCategory(tx,c.id);await audit(tx,actor,clubId,'APPROVE_RESULT','TournamentMatch',id,{...data,winnerId});return row;
+  });
+}
+
+export async function reopenResult(clubId,actor,id,{version,reason}) {
+  check(reason?.trim().length>=3,'REASON_REQUIRED','A correction reason is required',400);
+  return growthTx(clubId,async tx=>{
+    const m=await tx.tournamentMatch.findFirst({where:{id,category:{event:{clubId}}},include:{category:true}});
+    check(m,'MATCH_NOT_FOUND','Match not found',404);expectVersion(m,version);check(m.status==='COMPLETED'&&m.outcome!=='BYE','RESULT_NOT_REOPENABLE','Only an approved played result can be reopened');
+    const c=await categoryFor(tx,clubId,m.categoryId);
+    check(!(m.stage==='GROUP'&&c.matches.some(x=>x.stage==='KNOCKOUT')),'QUALIFIERS_LOCKED','Group results cannot be reopened after knockout qualification');
+    if(m.nextMatchId){const next=await tx.tournamentMatch.findUnique({where:{id:m.nextMatchId}});check(next.status!=='COMPLETED'&&(!next.startsAt||next.startsAt>new Date()),'DEPENDENT_MATCH_STARTED','A dependent match has started or completed; organizer review is required');await tx.tournamentMatch.update({where:{id:next.id},data:{[m.nextSlot==='A'?'teamAId':'teamBId']:null,version:{increment:1}}});}
+    await reverseTournamentAwards(tx,clubId,c.id);
+    await tx.tournamentCategory.update({where:{id:c.id},data:{status:'IN_PROGRESS',placements:[],winnersPublishedAt:null,version:{increment:1}}});
+    const row=await tx.tournamentMatch.update({where:{id},data:{status:m.startsAt?'SCHEDULED':'PENDING',score:[],winnerId:null,outcome:null,approvedById:null,approvedAt:null,version:{increment:1}}});
+    await audit(tx,actor,clubId,'REOPEN_RESULT','TournamentMatch',id,{reason,previousScore:m.score,previousWinnerId:m.winnerId});return row;
+  });
+}
+
+export async function getEvent(clubId,id,staff=false) {
+  const event=await prisma.tournamentEvent.findFirst({where:{id,clubId},include:{categories:{include:fullCategory,orderBy:{createdAt:'asc'}}}});
+  check(event&&(staff||visibleEvent(event)),'EVENT_NOT_FOUND','Tournament not found',404);
+  if(staff)return{...event,categories:event.categories.map(c=>({...c,standings:categoryStandings(c)}))};
+  return {...event,categories:event.categories.map(c=>{
+    const {entries,matches,event:unused,...category}=c;
+    const confirmed=entries.filter(e=>e.status==='CONFIRMED').length,held=entries.filter(e=>['HELD','OFFERED'].includes(e.status)&&e.holdExpiresAt>new Date()).length;
+    return{...category,tieBreakOrder:undefined,confirmedTeams:confirmed,remainingPlaces:Math.max(0,c.capacity-confirmed-held),entries:c.drawPublishedAt?entries.filter(e=>e.status==='CONFIRMED').map(publicEntry):[],matches:c.drawPublishedAt?matches.map(publicMatch):[],standings:c.drawPublishedAt?categoryStandings(c):[],placements:c.winnersPublishedAt?c.placements:[]};
+  })};
+}
+
+export async function respondWaitlistOffer(clubId,actor,id,accept) {
+  return growthTx(clubId,async tx=>{
+    const entry=await tx.tournamentEntry.findFirst({where:{id,captainId:actor.id,category:{event:{clubId}}},include:{category:true}});
+    check(entry,'ENTRY_NOT_FOUND','Offer not found',404);
+    check(entry.status==='OFFERED'&&entry.holdExpiresAt>new Date()&&entry.category.status==='REGISTRATION','OFFER_EXPIRED','This offer is no longer available');
+    await audit(tx,actor,clubId,accept?'ACCEPT_OFFER':'DECLINE_OFFER','TournamentEntry',id);
+    if(!accept)return withdraw(tx,entry,'Captain declined waitlist promotion');
+    const row=await tx.tournamentEntry.update({where:{id},data:{status:'HELD'}});return refreshEntry(tx,row);
+  });
+}
