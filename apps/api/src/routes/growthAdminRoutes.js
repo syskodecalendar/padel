@@ -5,10 +5,12 @@ import { prisma } from "../db.js";
 import { requireGrowth, requireGrowthPage, clubFor, check, idempotencyKey, pageArgs, pageResult } from "../services/growth/common.js";
 import * as t from "../services/growth/tournamentService.js";
 import * as l from "../services/growth/loyaltyService.js";
+import * as f from "../services/growth/feedbackService.js";
 
 const router=createRouter();router.use(requireGrowth);
 const tournaments=createRouter();tournaments.use(requireGrowthPage('tournaments'));
 const loyalty=createRouter();loyalty.use(requireGrowthPage('loyalty'));
+const feedback=createRouter();feedback.use(requireGrowthPage('feedback'));
 const action=z.object({action:z.string().min(1).max(40),version:z.number().int().positive(),reason:z.string().max(2000).optional(),order:z.array(z.string()).max(128).optional()}).strict();
 
 async function options(req,res) {
@@ -104,5 +106,8 @@ loyalty.get('/reports',async(req,res)=>{
   res.json({data:{accounts,activeRewards:rewards,outstandingPoints:outstanding._sum.remainingPoints??0,recoverablePoints:debt._sum.debtPoints??0,ledger,redemptions}});
 });
 loyalty.get('/audit',async(req,res)=>res.json(pageResult(await prisma.auditLog.findMany({where:{clubId:await clubFor(req),entityType:{in:['LoyaltyAccount','LoyaltyProgram','LoyaltyReward','LoyaltyCampaign','LoyaltyRedemption']}},orderBy:[{createdAt:'desc'},{id:'desc'}],...pageArgs(req.query)}),req.query)));
-router.use('/tournaments',tournaments);router.use('/loyalty',loyalty);
+feedback.get('/',async(req,res)=>res.json(await f.listFeedback(await clubFor(req),req.query)));
+feedback.get('/summary',async(req,res)=>res.json({data:await f.feedbackSummary(await clubFor(req))}));
+feedback.patch('/:id',async(req,res)=>res.json({data:await f.reviewFeedback(await clubFor(req),req.user,req.params.id,req.body)}));
+router.use('/tournaments',tournaments);router.use('/loyalty',loyalty);router.use('/feedback',feedback);
 export default router;

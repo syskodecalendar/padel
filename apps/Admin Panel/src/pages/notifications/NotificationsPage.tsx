@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Bell, Check, Trash2, BookOpen, CreditCard, Settings, Users } from 'lucide-react';
+import { Bell, BellRing, Check, Trash2, BookOpen, CreditCard, Settings, Users } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAppData } from '../../context/AppDataContext';
 import { useToast } from '../../context/ToastContext';
@@ -13,6 +13,7 @@ import { notificationCategoryColor } from '../../utils/statusColors';
 import { getRelativeTime } from '../../utils/formatters';
 import type { NotificationCategory } from '../../types';
 import { BookingNotificationCard } from '../../components/notifications/BookingNotificationCard';
+import { PushPrototypeModal } from '../../components/notifications/PushPrototypeModal';
 
 type Tab = 'All' | 'Unread' | 'Booking' | 'Payment' | 'System';
 
@@ -31,6 +32,7 @@ export const NotificationsPage: React.FC = () => {
   const navigate = useNavigate();
 
   const [activeTab, setActiveTab] = useState<Tab>('All');
+  const [showPushPrototype, setShowPushPrototype] = useState(false);
 
   const tabs: Tab[] = ['All', 'Unread', 'Booking', 'Payment', 'System'];
 
@@ -79,11 +81,15 @@ export const NotificationsPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
+      {showPushPrototype && <PushPrototypeModal onClose={() => setShowPushPrototype(false)} />}
       <PageHeader
         title="Notifications"
         subtitle={unreadCount > 0 ? `${unreadCount} unread notifications` : 'All caught up'}
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" icon={<BellRing className="w-4 h-4" />} onClick={() => setShowPushPrototype(true)}>
+              Push prototype
+            </Button>
             {unreadCount > 0 && (
               <Button variant="outline" size="sm" icon={<Check className="w-4 h-4" />} onClick={markAllRead}>
                 Mark all read

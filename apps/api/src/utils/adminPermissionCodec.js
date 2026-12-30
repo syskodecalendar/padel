@@ -1,6 +1,7 @@
 const CANONICAL_KEYS = new Set([
   "tournaments",
   "loyalty",
+  "feedback",
   "dashboard",
   "courts",
   "schedule",
@@ -20,6 +21,7 @@ const CANONICAL_KEYS = new Set([
 const LABEL_TO_KEY = {
   Tournaments: "tournaments",
   "Loyalty & Rewards": "loyalty",
+  Feedback: "feedback",
   Dashboard: "dashboard",
   Courts: "courts",
   Schedule: "schedule",
@@ -59,6 +61,11 @@ const LEGACY_ALIASES = {
   settings: "settings"
 };
 
+/** Roles that always receive the growth sections, including accounts saved before those pages existed. */
+export function isFullAdminRole(roleLabel) {
+  return ["owner", "super admin"].includes(String(roleLabel ?? "").trim().toLowerCase());
+}
+
 function normalizeKeyToken(token) {
   const s = String(token ?? "").trim();
   if (!s) return null;
@@ -96,8 +103,8 @@ export function decodeAdminPermissions(raw) {
     raw && typeof raw === "object" && typeof raw.roleLabel === "string" && raw.roleLabel.trim()
       ? raw.roleLabel.trim()
       : "Admin";
-  if (roleLabel.toLowerCase() === "owner") {
-    for (const key of ["tournaments", "loyalty"]) if (!pages.includes(key)) pages.push(key);
+  if (isFullAdminRole(roleLabel)) {
+    for (const key of ["tournaments", "loyalty", "feedback"]) if (!pages.includes(key)) pages.push(key);
   }
   return { pages, roleLabel, scopes };
 }

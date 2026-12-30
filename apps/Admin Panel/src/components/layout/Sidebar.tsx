@@ -8,7 +8,7 @@ import {
   LogOut, X, ChevronRight, ChevronDown, Handshake,
   BadgePercent,
   Globe,
-  Trophy, Gift,
+  Trophy, Gift, MessageSquare,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useAppData } from '../../context/AppDataContext';
@@ -65,6 +65,7 @@ const navGroups: NavGroup[] = [
       { labelKey: 'items.partnerEnquiries', icon: <Handshake className="w-[18px] h-[18px]" />, path: '/partner-enquiry' },
       { labelKey: 'items.offerManagement', icon: <BadgePercent className="w-[18px] h-[18px]" />, path: '/offer-management' },
       { labelKey: 'items.loyalty', icon: <Gift className="w-[18px] h-[18px]" />, path: '/loyalty' },
+      { labelKey: 'items.feedback', icon: <MessageSquare className="w-[18px] h-[18px]" />, path: '/feedback' },
       { labelKey: 'items.websiteContent', icon: <Globe className="w-[18px] h-[18px]" />, path: '/website/about-facilities' },
     ],
   },

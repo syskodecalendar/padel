@@ -61,6 +61,35 @@ else {
     const scoped=await prisma.user.create({data:{email:`limited-${randomUUID()}@local.test`,fullName:'Limited staff',clubId:club.id,role:'CLUB_ADMIN',adminPermission:{create:{clubId:club.id,permissions:{pages:['bookings'],roleLabel:'Staff'}}}}});
     await request(app).get(api+'/loyalty/program').set('Cookie',`${AUTH_PORTALS.admin.access}=${signAccessToken(scoped)}`).expect(403);
   });
+  test('feedback is limited to real players, is private to staff and can be reviewed',async()=>{
+    const bookingAt=(u,start,status='COMPLETED')=>prisma.booking.create({data:{id:randomUUID(),clubId:club.id,courtId:courts[2].id,userId:u.id,startTime:start,endTime:new Date(start.getTime()+3600000),durationMinutes:60,totalAmount:12,status}});
+    const [a,b]=[users[38],users[39]];
+    const past=await bookingAt(a,new Date(Date.now()-40*86400000)),upcoming=await bookingAt(a,new Date(Date.now()+40*86400000),'CONFIRMED');
+    const body={type:'BOOKING',bookingId:past.id,rating:5,message:'Great court'};
+    await request(app).post(mobile+'/feedback').send(body).expect(401);
+    await customer(b,'post','/feedback',body).expect(404);
+    await customer(a,'post','/feedback',{...body,bookingId:upcoming.id}).expect(409);
+    await customer(a,'post','/feedback',{...body,rating:6}).expect(400);
+    const created=(await customer(a,'post','/feedback',body).expect(201)).body.data;
+    assert.equal(created.booking.court.name,courts[2].name);assert.equal(created.adminNote,undefined);
+    await customer(a,'post','/feedback',body).expect(409);
+    const{event,category}=await eventAndCategory();await addTeam(category,19);
+    const rate={type:'TOURNAMENT',eventId:event.id,rating:4};
+    await customer(a,'post','/feedback',rate).expect(409);
+    await prisma.tournamentEvent.update({where:{id:event.id},data:{startsAt:new Date(Date.now()-7200000),endsAt:new Date(Date.now()-3600000)}});
+    await customer(users[0],'post','/feedback',rate).expect(403);
+    await customer(b,'post','/feedback',rate).expect(201);
+    await customer(a,'post','/feedback',{type:'GENERAL',message:''}).expect(400);
+    for(let i=0;i<10;i++)await customer(a,'post','/feedback',{type:'GENERAL',message:`Suggestion ${i}`}).expect(201);
+    await customer(a,'post','/feedback',{type:'GENERAL',message:'One too many'}).expect(429);
+    const list=(await staff('get','/feedback?type=BOOKING').expect(200)).body.data;assert.equal(list.length,1);assert.equal(list[0].user.id,a.id);
+    const summary=(await staff('get','/feedback/summary').expect(200)).body.data;assert.equal(summary.total,12);assert.equal(summary.byType.find(x=>x.type==='BOOKING').averageRating,5);
+    await staff('patch',`/feedback/${created.id}`,{status:'RESOLVED',adminNote:'Thanked in person',version:1}).expect(200);
+    await staff('patch',`/feedback/${created.id}`,{status:'NEW',version:1}).expect(409);
+    const mine=(await customer(a,'get','/me/feedback?limit=100').expect(200)).body.data;assert.equal(mine.length,11);assert.ok(mine.every(x=>!('adminNote' in x)&&!('status' in x)));
+    const make=roleLabel=>prisma.user.create({data:{email:`${randomUUID()}@local.test`,fullName:roleLabel,clubId:club.id,role:'CLUB_ADMIN',adminPermission:{create:{clubId:club.id,permissions:{pages:['bookings'],roleLabel}}}}});
+    for(const [role,code] of [['Super Admin',200],['Admin',403]]){const u=await make(role);for(const path of ['/feedback','/tournaments','/loyalty/program'])await request(app).get(api+path).set('Cookie',`${AUTH_PORTALS.admin.access}=${signAccessToken(u)}`).expect(code);}
+  });
   test('mobile partner acceptance confirms a free team; retries are idempotent',async()=>{
     const{event,category}=await eventAndCategory();const key=randomUUID(),body={categoryId:category.id,teamName:'Mobile team',partnerEmail:users[1].email,acceptedTerms:true};
     const created=(await customer(users[0],'post',`/tournaments/${event.id}/entries`,body,key).expect(201)).body.data;assert.equal(created.status,'HELD');assert.equal(created.partnerStatus,'INVITED');

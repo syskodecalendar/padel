@@ -160,6 +160,7 @@ model User {
   tournamentCaptainedEntries TournamentEntry[] @relation("TournamentCaptain")
   tournamentPartnerEntries TournamentEntry[] @relation("TournamentPartner")
   tournamentRosterPlaces TournamentEntryPlayer[]
+  feedback      Feedback[]
 }
 
 model AuthOtp {
@@ -305,6 +306,7 @@ model Booking {
   statusEvents    BookingStatusEvent[]
   inventoryReservations InventoryReservation[]
   outboxEvents    OutboxEvent[]
+  feedback        Feedback[]
 
   @@index([clubId, courtId, bookingDate, startTime])
   @@index([clubId, userId, createdAt])
@@ -939,6 +941,7 @@ model TournamentEvent {
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
   categories         TournamentCategory[]
+  feedback           Feedback[]
   @@index([clubId, status, startsAt])
 }
 
@@ -1046,6 +1049,28 @@ model TournamentMatch {
   @@unique([categoryId, stage, round, position])
   @@index([courtId, startsAt, endsAt])
   @@index([categoryId, status])
+}
+
+model Feedback {
+  id        String @id @default(uuid())
+  clubId    String
+  userId    String
+  type      String
+  bookingId String?
+  eventId   String?
+  rating    Int?
+  message   String @default("")
+  status    String @default("NEW")
+  adminNote String @default("")
+  version   Int @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  booking   Booking? @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  event     TournamentEvent? @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  @@unique([userId, bookingId])
+  @@unique([userId, eventId])
+  @@index([clubId, status, createdAt])
 }
 
 model LoyaltyProgram {

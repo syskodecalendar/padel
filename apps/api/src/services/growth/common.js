@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { prisma } from "../../db.js";
 import { HttpError } from "../../errors/httpError.js";
-import { decodeAdminPermissions } from "../../utils/adminPermissionCodec.js";
+import { decodeAdminPermissions, isFullAdminRole } from "../../utils/adminPermissionCodec.js";
 
 export const fail = (status, code, message) => { throw new HttpError(status, message, code); };
 export function check(condition, code, message, status = 409) { if (!condition) fail(status, code, message); }
@@ -21,7 +21,7 @@ export function requireGrowthPage(page) {
     if (req.user.role !== "CLUB_ADMIN" || req.user.adminPermission?.status === "INACTIVE") return next(HttpError.forbidden("Active staff access required"));
     const permission = req.user.adminPermission;
     const decoded = decodeAdminPermissions(permission?.permissions);
-    const owner = !permission || String(decoded.roleLabel).toLowerCase() === "owner";
+    const owner = !permission || isFullAdminRole(decoded.roleLabel);
     if (!owner && !decoded.pages?.includes(page)) return next(HttpError.forbidden("This section is not assigned to your account", "SECTION_DENIED"));
     req.growthOwner = owner;
     next();

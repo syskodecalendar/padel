@@ -6,7 +6,16 @@ applyStandaloneDefaults();
 verifyStandaloneConfiguration();
 await mkdir(process.env.UPLOAD_ROOT_DIR, { recursive: true });
 const { bootstrapStandalone } = await import("../apps/api/prisma/bootstrap-standalone.js");
-await bootstrapStandalone();
+const club = await bootstrapStandalone();
+if (process.env.SEED_DEMO_TOURNAMENTS === "true") {
+  try {
+    const { seedDemoTournaments } = await import("../apps/api/prisma/seed-demo-tournaments.js");
+    console.log(await seedDemoTournaments(club.id) ? "Demo tournaments and teams added." : "Demo tournaments were already added; nothing changed.");
+  } catch (error) {
+    // Demo content must never stop the service from starting; the next start resumes it.
+    console.error("Demo tournaments could not be completed:", error);
+  }
+}
 const { default: app } = await import("../apps/api/src/app.js");
 const { prisma } = await import("../apps/api/src/db.js");
 const { startGrowthWorker } = await import("../apps/api/src/services/growth/worker.js");
