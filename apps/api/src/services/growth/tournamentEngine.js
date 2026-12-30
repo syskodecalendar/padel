@@ -1,4 +1,5 @@
 import { randomInt } from "node:crypto";
+import { LETTER_LEVELS } from './playerLevels.js';
 import { check } from "./common.js";
 
 export const DEFAULT_SCORE_RULES = { bestOf: 3, gamesPerSet: 6, finalSetMatchTiebreak: false, goldenPoint: false };
@@ -43,7 +44,7 @@ export function roundRobinPlan(entries, group = "League", positionOffset = 0) {
 
 export function teamLevel(entry) {
   const roster = entry.roster ?? [];
-  return roster.length === 2 && roster.every(p => Number.isFinite(p.level)) ? Math.round(roster.reduce((sum,p) => sum+p.level,0)/2*100)/100 : null;
+  return (roster.length === 1 || roster.length === 2) && roster.every(p => Number.isFinite(p.level)) ? Math.round(roster.reduce((sum,p) => sum+p.level,0)/roster.length*100)/100 : null;
 }
 
 function manualDraw(category, entries, {slots,groups}) {
@@ -80,8 +81,10 @@ export function drawPlan(category, entries, random = true, settings = {}) {
   const seeded = entries.filter(e => e.seed != null).sort((a,b) => a.seed-b.seed);
   check(seeded.every((e,i)=>e.seed===i+1), "INVALID_SEEDS", "Assign consecutive seeds starting at 1, without gaps");
   const unseeded = entries.filter(e => e.seed == null);
-  if (settings.mode === 'LEVEL') check(entries.every(e=>teamLevel(e)!=null), 'PLAYER_LEVEL_REQUIRED', 'Assess both players in every team before generating a level-seeded draw', 400);
-  const ordered = [...seeded, ...(settings.mode === 'LEVEL' ? [...unseeded].sort((a,b)=>teamLevel(b)-teamLevel(a)||a.id.localeCompare(b.id)) : random ? shuffled(unseeded) : unseeded)];
+  const letters=Boolean(category.allowedLevelCodes?.length)||!entries.every(e=>teamLevel(e)!=null)&&entries.every(e=>(e.roster?.length??0)>0&&e.roster.every(p=>LETTER_LEVELS.includes(p.levelCode)));
+  const strength=e=>letters?e.roster?.every(p=>LETTER_LEVELS.includes(p.levelCode))?e.roster.reduce((sum,p)=>sum+LETTER_LEVELS.indexOf(p.levelCode),0)/e.roster.length:null:teamLevel(e);
+  if (settings.mode === 'LEVEL') check(entries.every(e=>strength(e)!=null), 'PLAYER_LEVEL_REQUIRED', 'Assess every player on the same numeric or letter scale before generating a level-seeded draw', 400);
+  const ordered = [...seeded, ...(settings.mode === 'LEVEL' ? [...unseeded].sort((a,b)=>strength(b)-strength(a)||a.id.localeCompare(b.id)) : random ? shuffled(unseeded) : unseeded)];
   if (category.format === "KNOCKOUT") return { matches: knockoutPlan(ordered), groups: {} };
   if (category.format === "ROUND_ROBIN") return { matches: roundRobinPlan(ordered), groups: { League: ordered.map(e => e.id) } };
   check(category.groupCount >= 2 && category.groupCount <= Math.floor(entries.length / 2), "INVALID_GROUP_COUNT", "Each group requires at least two teams");

@@ -161,6 +161,7 @@ model User {
   tournamentPartnerEntries TournamentEntry[] @relation("TournamentPartner")
   tournamentRosterPlaces TournamentEntryPlayer[]
   tournamentLevels TournamentPlayerLevel[]
+  tournamentEntryPayments TournamentEntryPayment[]
   feedback      Feedback[]
 }
 
@@ -951,6 +952,7 @@ model TournamentPlayerLevel {
   clubId       String
   userId       String
   level        Float?
+  levelCode    String?
   version      Int @default(1)
   assessedAt   DateTime
   assessedById String
@@ -963,6 +965,11 @@ model TournamentCategory {
   eventId            String
   name               String
   format             String
+  playType           String @default("DOUBLES")
+  entryMode          String @default("FREE")
+  entryPoints        Int @default(0)
+  allowedLevelCodes  Json @default("[]")
+  prizeDefinitions   Json @default("[]")
   capacity           Int @default(16)
   entryFeeFils       Int @default(0)
   eligibility        String @default("")
@@ -987,6 +994,7 @@ model TournamentCategory {
   entries            TournamentEntry[]
   players            TournamentEntryPlayer[]
   matches            TournamentMatch[]
+  prizeAwards        TournamentPrizeAward[]
   @@index([eventId, status])
 }
 
@@ -994,7 +1002,14 @@ model TournamentEntry {
   id                 String @id @default(uuid())
   categoryId         String
   captainId          String
-  partnerId          String
+  partnerId          String?
+  paymentSplit       String @default("EACH_PLAYER")
+  entryType          String @default("REGULAR")
+  waiverReason       String @default("")
+  pointsCost         Int @default(0)
+  pointsPaid         Int @default(0)
+  pointsRefunded     Int @default(0)
+  cashPaidFils       Int @default(0)
   teamName           String
   roster             Json
   partnerStatus      String @default("INVITED")
@@ -1016,8 +1031,10 @@ model TournamentEntry {
   updatedAt          DateTime @updatedAt
   category           TournamentCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   captain            User @relation("TournamentCaptain", fields: [captainId], references: [id], onDelete: Restrict)
-  partner            User @relation("TournamentPartner", fields: [partnerId], references: [id], onDelete: Restrict)
+  partner            User? @relation("TournamentPartner", fields: [partnerId], references: [id], onDelete: Restrict)
   players            TournamentEntryPlayer[]
+  prizeAwards        TournamentPrizeAward[]
+  payments           TournamentEntryPayment[]
   @@unique([captainId, requestKey])
   @@index([categoryId, status, createdAt])
   @@index([partnerId, partnerStatus])
@@ -1034,6 +1051,40 @@ model TournamentEntryPlayer {
   user       User @relation(fields: [userId], references: [id], onDelete: Restrict)
   @@unique([categoryId, userId])
   @@index([userId])
+}
+
+model TournamentEntryPayment {
+  id             String @id @default(uuid())
+  entryId        String
+  userId         String
+  amountFils     Int @default(0)
+  pointsCost     Int @default(0)
+  cashPaidFils   Int @default(0)
+  pointsPaid     Int @default(0)
+  pointsRefunded Int @default(0)
+  paymentReference String @default("")
+  entry          TournamentEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  user           User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  @@unique([entryId, userId])
+}
+
+model TournamentPrizeAward {
+  id                 String @id @default(uuid())
+  categoryId         String
+  entryId            String
+  prizeKey           String
+  publicationVersion Int
+  snapshot           Json
+  status             String @default("PENDING")
+  reference          String @default("")
+  reason             String @default("")
+  fulfilledById      String?
+  fulfilledAt        DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  category           TournamentCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  entry              TournamentEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  @@unique([categoryId, entryId, prizeKey, publicationVersion])
 }
 
 model TournamentMatch {

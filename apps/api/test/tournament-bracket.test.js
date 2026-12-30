@@ -47,3 +47,15 @@ test('bracket renders real scores, unresolved feeders, byes and group fixtures w
   const groups=renderToStaticMarkup(React.createElement(GroupStandings,{category:{...league,standings:[{group:'League',rows:[{entryId:'team-1',teamName:'Team 1',position:1,played:1,wins:1,losses:0,setDifference:2,gameDifference:5,tablePoints:2}]}]}}));
   assert.match(groups,/Table rules &amp; fixtures/);assert.match(groups,/Team 1 vs Team 2/);
 });
+
+
+test('initial tournament form exposes playing format, level eligibility, fees and prizes together',async()=>{
+  const {build}=requireAdmin('esbuild');
+  const file=fileURLToPath(new URL('../../Admin Panel/src/pages/growth/TournamentSetupDialog.tsx',import.meta.url));
+  const bundled=await build({entryPoints:[file],bundle:true,platform:'node',format:'cjs',write:false,loader:{'.css':'empty'},define:{'import.meta.env':'{}'},jsx:'automatic',external:['react','react/jsx-runtime']});
+  const compiled=new Module(file);compiled.filename=file;compiled.paths=Module._nodeModulePaths(path.dirname(file));compiled._compile(bundled.outputFiles[0].text,file);
+  const React=requireAdmin('react'),{renderToStaticMarkup}=requireAdmin('react-dom/server');
+  const html=renderToStaticMarkup(React.createElement(compiled.exports.TournamentSetupDialog,{createEvent:true,eventFields:[{key:'title',label:'Tournament title',required:true}],categoryFields:[{key:'format',label:'Tournament format',type:'select',options:[{value:'KNOCKOUT',label:'Knockout'},{value:'ROUND_ROBIN',label:'Round robin'},{value:'GROUP_KNOCKOUT',label:'Groups + knockout'}]}],initialEvent:{title:''},busy:false,onClose:()=>{},onSave:async()=>true}));
+  for(const text of ['Create tournament','Singles','Doubles','Knockout','Round robin','Groups + knockout','Free entry','BHD only','Loyalty points only','Points + BHD','Letter categories','Tournament prizes','Create tournament &amp; first category'])assert.ok(html.includes(text),`Creation form missing ${text}`);
+  assert.match(html,/Each player pays their own BHD and points share/);
+});
