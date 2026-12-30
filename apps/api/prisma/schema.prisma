@@ -160,6 +160,7 @@ model User {
   tournamentCaptainedEntries TournamentEntry[] @relation("TournamentCaptain")
   tournamentPartnerEntries TournamentEntry[] @relation("TournamentPartner")
   tournamentRosterPlaces TournamentEntryPlayer[]
+  tournamentLevels TournamentPlayerLevel[]
   feedback      Feedback[]
 }
 
@@ -945,6 +946,18 @@ model TournamentEvent {
   @@index([clubId, status, startsAt])
 }
 
+model TournamentPlayerLevel {
+  id           String @id @default(uuid())
+  clubId       String
+  userId       String
+  level        Float?
+  version      Int @default(1)
+  assessedAt   DateTime
+  assessedById String
+  user         User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  @@unique([clubId, userId])
+}
+
 model TournamentCategory {
   id                 String @id @default(uuid())
   eventId            String
@@ -953,6 +966,8 @@ model TournamentCategory {
   capacity           Int @default(16)
   entryFeeFils       Int @default(0)
   eligibility        String @default("")
+  minLevel           Float?
+  maxLevel           Float?
   approvalRequired   Boolean @default(false)
   waitlistEnabled    Boolean @default(true)
   holdMinutes        Int @default(60)

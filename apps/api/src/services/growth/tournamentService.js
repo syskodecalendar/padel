@@ -2,8 +2,10 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "../../db.js";
 import { audit, check, expectVersion, growthTx, notifyUsers, requestHash } from "./common.js";
-import { DEFAULT_SCORE_RULES, drawPlan, qualifierKnockoutPlan, standings, validateScore } from "./tournamentEngine.js";
+import { DEFAULT_SCORE_RULES, drawPlan, qualifierKnockoutPlan, standings, validateScore, teamLevel } from "./tournamentEngine.js";
 import { tournamentAwards, reverseTournamentAwards } from "./loyaltyService.js";
+
+import { levelValue, rosterLevels, checkCategoryLevels } from "./playerLevels.js";
 
 const text = max => z.string().trim().max(max);
 const instant = z.string().datetime({ offset: true });
@@ -19,10 +21,10 @@ export const eventSchema = z.object({
 });
 export const categorySchema = z.object({
   name: text(100).min(2), format: z.enum(["KNOCKOUT","ROUND_ROBIN","GROUP_KNOCKOUT"]), capacity: z.number().int().min(2).max(128),
-  entryFeeFils: z.number().int().min(0).max(10000000), eligibility: text(4000).default(""), approvalRequired: z.boolean().default(false), waitlistEnabled: z.boolean().default(true),
+  entryFeeFils: z.number().int().min(0).max(10000000), eligibility: text(4000).default(""), minLevel: levelValue.nullable().default(null), maxLevel: levelValue.nullable().default(null), approvalRequired: z.boolean().default(false), waitlistEnabled: z.boolean().default(true),
   holdMinutes: z.number().int().min(15).max(10080).default(60), groupCount: z.number().int().min(2).max(16).default(2), qualifiersPerGroup: z.number().int().min(1).max(8).default(2),
   minRestMinutes: z.number().int().min(0).max(240).default(30), scoreRules: scoreRules.default(DEFAULT_SCORE_RULES), version: z.number().int().positive().optional()
-}).strict().superRefine((v,ctx)=>{if(v.format==='ROUND_ROBIN'&&v.capacity>32)ctx.addIssue({code:'custom',message:'Round robin supports up to 32 teams',path:['capacity']});});
+}).strict().superRefine((v,ctx)=>{if(v.minLevel!=null&&v.maxLevel!=null&&v.minLevel>v.maxLevel)ctx.addIssue({code:'custom',message:'Minimum level cannot exceed maximum level',path:['maxLevel']});if(v.format==='ROUND_ROBIN'&&v.capacity>32)ctx.addIssue({code:'custom',message:'Round robin supports up to 32 teams',path:['capacity']});});
 export const entrySchema = z.object({ categoryId: z.string().min(1), teamName: text(100).min(2), partnerEmail: z.string().email().transform(s=>s.toLowerCase()),
   captainId: z.string().optional(), acceptedTerms: z.literal(true), partnerConsentRecorded: z.boolean().optional(), notes: text(2000).default("") }).strict();
 export const entryActionSchema = z.object({ action: z.enum(['APPROVE','REJECT','PROMOTE','CASH_RECEIVED','WAIVE','WITHDRAW','REFUND_RECORDED','CHECK_IN','SEED']), reason: text(2000).min(3), reference: text(120).optional(), seed: z.number().int().min(1).max(128).optional() }).strict();
@@ -37,7 +39,7 @@ export async function categoryFor(tx, clubId, id) {
   check(row, "CATEGORY_NOT_FOUND", "Category not found", 404); return row;
 }
 const visibleEvent = event => ['PUBLISHED','ARCHIVED'].includes(event.status);
-const publicEntry = row => ({ id: row.id, categoryId: row.categoryId, teamName: row.teamName, seed: row.seed });
+const publicEntry = row => ({ id: row.id, categoryId: row.categoryId, teamName: row.teamName, seed: row.seed, teamLevel: teamLevel(row) });
 const publicMatch = row => { const {approvedById,resultReason,...safe}=row;return safe; };
 
 export async function saveEvent(clubId, actor, input, id) {
@@ -128,13 +130,15 @@ export async function createEntry(clubId, actor, input, key, staff=false) {
     const users=await tx.user.findMany({where:{clubId,role:{in:['MEMBER','GUEST']},OR:[{id:captainId},{email:{equals:data.partnerEmail,mode:'insensitive'}}]},select:{id:true,email:true,fullName:true}});
     const captain=users.find(u=>u.id===captainId),partner=users.find(u=>u.email.toLowerCase()===data.partnerEmail);
     check(captain&&partner&&captain.id!==partner.id,'PARTNER_UNAVAILABLE','Select two different registered customers in this club. Your partner may need to create an account first.',400);
+    const roster=await rosterLevels(tx,clubId,[captain,partner]);
+    checkCategoryLevels(category,roster);
     const playerIds=[captain.id,partner.id];
     check(!(await tx.tournamentEntryPlayer.count({where:{categoryId:category.id,userId:{in:playerIds}}})),'PLAYER_ALREADY_ENTERED','A player already has an active entry or waitlist place in this category');
     const active=await tx.tournamentEntry.count({where:{categoryId:category.id,status:{in:['HELD','OFFERED','CONFIRMED']}}});
     const waiting=active>=category.capacity;
     check(!waiting||category.waitlistEnabled,'ENTRY_FULL','This category is full');
     const accepted=staff&&data.partnerConsentRecorded===true;
-    const entry=await tx.tournamentEntry.create({data:{categoryId:category.id,captainId,partnerId:partner.id,teamName:data.teamName,roster:[{id:captain.id,name:captain.fullName},{id:partner.id,name:partner.fullName}],
+    const entry=await tx.tournamentEntry.create({data:{categoryId:category.id,captainId,partnerId:partner.id,teamName:data.teamName,roster,
       partnerStatus:accepted?'ACCEPTED':'INVITED',partnerAcceptedAt:accepted?now:null,approvalStatus:category.approvalRequired?'PENDING':'APPROVED',paymentStatus:category.entryFeeFils===0?'NOT_REQUIRED':'PENDING',
       status:waiting?'WAITLIST':'HELD',amountFils:category.entryFeeFils,holdExpiresAt:waiting?null:new Date(now.getTime()+category.holdMinutes*60000),termsAcceptedAt:now,
       requestKey:key,requestHash:hash,notes:data.notes,players:{create:playerIds.map(userId=>({userId,categoryId:category.id}))}}});
@@ -211,7 +215,7 @@ async function persistMatches(tx,categoryId,plan) {
   }
 }
 
-export async function makeDraw(clubId,actor,id,{version,preview=false,random=true}) {
+export async function makeDraw(clubId,actor,id,{version,preview=false,random=true,mode="RANDOM",slots,groups}) {
   return growthTx(clubId,async tx=>{
     const c=await categoryFor(tx,clubId,id);expectVersion(c,version);
     check(c.event.status==='PUBLISHED','EVENT_NOT_PUBLISHED','Publish this event first');
@@ -219,10 +223,12 @@ export async function makeDraw(clubId,actor,id,{version,preview=false,random=tru
     await expireEntryHolds(tx,id);
     check(!(await tx.tournamentEntry.count({where:{categoryId:id,status:{in:['HELD','OFFERED']}}})),'PENDING_ENTRIES','Approve, settle, withdraw or expire provisional entries before making the draw');
     const entries=c.entries.filter(e=>e.status==='CONFIRMED');check(entries.length>=2,'TEAMS_REQUIRED','At least two confirmed teams are required');
-    const plan=drawPlan(c,entries,random);if(preview)return plan;
+    for(const entry of entries){entry.roster=await rosterLevels(tx,clubId,entry.roster);checkCategoryLevels(c,entry.roster);}
+    const plan=drawPlan(c,entries,random,{mode,slots,groups});if(preview)return plan;
+    for(const entry of entries)await tx.tournamentEntry.update({where:{id:entry.id},data:{roster:entry.roster}});
     await persistMatches(tx,id,plan.matches);
     await tx.tournamentCategory.update({where:{id},data:{status:'DRAW_READY',version:{increment:1}}});
-    await audit(tx,actor,clubId,'GENERATE_DRAW','TournamentCategory',id,{random,teams:entries.length});
+    await audit(tx,actor,clubId,'GENERATE_DRAW','TournamentCategory',id,{random,mode,teams:entries.length,groups:plan.groups,slots:mode==='MANUAL'?slots??null:null,levels:entries.map(e=>({entryId:e.id,teamLevel:teamLevel(e)}))});
     return categoryFor(tx,clubId,id);
   });
 }

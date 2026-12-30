@@ -67,3 +67,31 @@ GET /tournaments, and that a finished one shows its matches and winners.
 
 If the browser preview shows a CORS error, add the app's exact address to `FRONTEND_URL`
 in Render (comma-separated, no trailing slash) and redeploy.
+
+
+## Additional customer app changes: skill levels and visual bracket
+
+Paste this follow-up into Lovable after the Render update has deployed:
+
+```text
+Add player levels and a visual tournament bracket to the customer app, using the same Render API and customer authentication as the existing integration.
+
+Base URL: https://padel-club-api-nero.onrender.com/api/mobile/v1
+
+PLAYER LEVEL
+- GET /me/padel-level (Bearer token) returns {data:{level:number|null, version, assessedAt, scale:{id:"CLUB_0_7",min:0,max:7,source:"CLUB_ASSESSED",description}}}.
+- Show "Club level 3.25" on Account and tournament registration, or "Unrated — contact the club for assessment". This is read-only. Do not add controls to edit a customer's level or call any admin endpoint.
+- This is a club assessment, independent of Playtomic. Do not claim external verification or automatic rating changes after matches.
+- Tournament categories include minLevel and maxLevel (nullable). Display the permitted range before registration. Null/null means open; one null means no bound on that side. Both captain and partner must meet a restricted category's range. The server checks both and returns PLAYER_LEVEL_REQUIRED or PLAYER_LEVEL_OUTSIDE_CATEGORY if they do not. Display the server error, without attempting to override it.
+
+VISUAL BRACKET
+- GET /tournaments/{eventId}/draw?categoryId={categoryId} returns {data:[{categoryId,name,entries,matches}]}.
+- Published entries contain id, teamName, seed and teamLevel (nullable). Do not infer a rating from a team name or seed. The profile endpoint is the customer's current level; teamLevel is the draw's snapshot.
+- Build a connected, read-only knockout bracket using only matches with stage KNOCKOUT. Sort by round and position; draw connectors using nextMatchId and nextSlot (A or B). A set of adjacent cards alone is not the connected bracket.
+- Show clear round headings, team names, seed badges, team level, set scores, approved winners and the champion. Highlight the customer's team, and offer horizontal scrolling, zoom/fit, and a compact list on small screens. Keep the club's navy and gold styling with green winner highlights.
+- Null future opponents are "To be determined" or "Winner of [feeder match]". Explicit outcome BYE is an automatic bye; do not invent match scores. Do not treat every null team as a bye.
+- Round-robin tournaments use fixtures and standings, not a knockout tree. Groups + knockout shows group tables with provisional qualification positions, then the connected knockout once the server returns it. Keep standings driven by the API; do not locally choose winners or resolve ties.
+- Empty draw arrays mean the draw has not been published. Show a waiting message, not mock teams. Published winners are available only from the existing winners endpoint / published placements.
+- Automatic generation, level seeding, manual pairings, group assignment, scores and scheduling are ADMIN ONLY. The mobile customer app only displays the published draw and its updates.
+- Refresh when returning to the tournament screen and support pull-to-refresh. Do not describe this as live push delivery; the existing API still reports push:false.
+```

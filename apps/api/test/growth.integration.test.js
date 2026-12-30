@@ -226,4 +226,65 @@ else {
     const final=current.matches[0];await staff('post',`/tournaments/matches/${final.id}/reopen`,{version:final.version,reason:'Official result correction test'}).expect(200);
     for(let i=0;i<4;i++)assert.equal((await customer(users[i],'get','/loyalty/me').expect(200)).body.data.availablePoints,before[i]);
   });
+  test('club-assessed levels are scoped, versioned and customer read-only',async()=>{
+    const u=users[32];
+    assert.equal((await customer(u,'get','/me/padel-level').expect(200)).body.data.level,null);
+    await customer(u,'put',`/tournaments/players/${u.id}/level`,{level:3,version:0,reason:'Self assessment'}).expect(404);
+    await staff('put',`/tournaments/players/${outsider.id}/level`,{level:3,version:0,reason:'Wrong club test'}).expect(404);
+    await staff('put',`/tournaments/players/${u.id}/level`,{level:8,version:0,reason:'Invalid level test'}).expect(400);
+    const saved=(await staff('put',`/tournaments/players/${u.id}/level`,{level:0,version:0,reason:'Coach assessed beginner'}).expect(200)).body.data;
+    assert.equal(saved.level,0);assert.equal(saved.version,1);
+    await staff('put',`/tournaments/players/${u.id}/level`,{level:4,version:0,reason:'Stale level test'}).expect(409);
+    const mine=(await customer(u,'get','/me/padel-level').expect(200)).body.data;
+    assert.equal(mine.level,0);assert.equal(mine.scale.id,'CLUB_0_7');assert.ok(!('assessedById' in mine));
+    const audit=await prisma.auditLog.findFirst({where:{clubId:club.id,action:'ASSESS_PLAYER_LEVEL'},orderBy:{createdAt:'desc'}});assert.equal(audit.payload.previousLevel,null);assert.equal(audit.payload.level,0);
+  });
+  async function assess(u,level){const old=await prisma.tournamentPlayerLevel.findUnique({where:{clubId_userId:{clubId:club.id,userId:u.id}}});return staff('put',`/tournaments/players/${u.id}/level`,{level,version:old?.version??0,reason:'Coach assessed for tournament test'}).expect(200);}
+  test('category restrictions check each player on registration and again at draw time',async()=>{
+    const{event,category}=await eventAndCategory('KNOCKOUT',{minLevel:2,maxLevel:4});
+    await assess(users[32],3);
+    await staff('post','/tournaments/entries',{categoryId:category.id,teamName:'Unrated partner test',captainId:users[32].id,partnerEmail:users[33].email,acceptedTerms:true,partnerConsentRecorded:true,notes:'Recorded test consent'}).set('X-Idempotency-Key',randomUUID()).expect(400);
+    await assess(users[33],4.5);
+    await staff('post','/tournaments/entries',{categoryId:category.id,teamName:'Outside range test',captainId:users[32].id,partnerEmail:users[33].email,acceptedTerms:true,partnerConsentRecorded:true,notes:'Recorded test consent'}).set('X-Idempotency-Key',randomUUID()).expect(400);
+    for(const u of users.slice(32,36))await assess(u,3);
+    await addTeam(category,16);await addTeam(category,17);
+    await assess(users[33],4.5);
+    let c=(await detail(event.id)).categories[0];assert.equal(c.entries[0].roster.find(p=>p.id===users[33].id).level,4.5);
+    await staff('post',`/tournaments/categories/${c.id}/draw`,{version:c.version,mode:'RANDOM'}).expect(400);
+    assert.equal((await detail(event.id)).categories[0].matches.length,0);
+    await assess(users[33],3);c=(await detail(event.id)).categories[0];
+    await staff('post',`/tournaments/categories/${c.id}/draw`,{version:c.version,mode:'LEVEL'}).expect(200);
+  });
+  test('manual draft preserves chosen opponents, advances byes, stays hidden and locks after publication',async()=>{
+    const{event,category}=await eventAndCategory();
+    const teams=[];for(const i of [16,17,18])teams.push(await addTeam(category,i));
+    let c=(await detail(event.id)).categories[0];const slots=[teams[1].id,teams[0].id,teams[2].id,null];
+    await staff('post',`/tournaments/categories/${c.id}/draw`,{version:c.version,mode:'MANUAL',slots:[teams[0].id,teams[0].id,teams[1].id,null]}).expect(400);
+    const draft=(await staff('post',`/tournaments/categories/${c.id}/draw`,{version:c.version,mode:'MANUAL',slots}).expect(200)).body.data;
+    assert.deepEqual(draft.matches.filter(m=>m.round===1).flatMap(m=>[m.teamAId,m.teamBId]),slots);
+    const bye=draft.matches.find(m=>m.outcome==='BYE');assert.equal(bye.winnerId,teams[2].id);assert.equal(draft.matches.find(m=>m.id===bye.nextMatchId).teamBId,teams[2].id);
+    assert.equal((await customer(users[32],'get',`/tournaments/${event.id}`).expect(200)).body.data.categories[0].matches.length,0);
+    await staff('post',`/tournaments/categories/${c.id}/actions`,{action:'PUBLISH_DRAW',version:draft.version}).expect(200);
+    c=(await detail(event.id)).categories[0];
+    await staff('post',`/tournaments/categories/${c.id}/actions`,{action:'RESET_DRAFT_DRAW',version:c.version}).expect(409);
+    await staff('post',`/tournaments/categories/${c.id}/draw`,{version:c.version,mode:'MANUAL',slots}).expect(409);
+    const before=c.entries.find(e=>e.id===teams[0].id).roster;await assess(users[32],6);
+    assert.deepEqual((await detail(event.id)).categories[0].entries.find(e=>e.id===teams[0].id).roster,before);
+    const mobileEvent=(await customer(users[32],'get',`/tournaments/${event.id}`).expect(200)).body.data;
+    assert.equal(mobileEvent.categories[0].entries.find(e=>e.id===teams[0].id).teamLevel,3);assert.ok(!('roster' in mobileEvent.categories[0].entries[0]));
+    await finishMatches(event);assert.equal((await detail(event.id)).categories[0].status,'COMPLETED');
+  });
+  test('manual group placement and level-seeded automatic draws use actual confirmed entries',async()=>{
+    const {event,category}=await eventAndCategory('GROUP_KNOCKOUT',{groupCount:2,qualifiersPerGroup:1});
+    const teams=[];for(const i of [16,17,18,19]){for(const u of users.slice(i*2,i*2+2))await assess(u,i-15);teams.push(await addTeam(category,i));}
+    let c=(await detail(event.id)).categories[0];
+    const groups={'Group A':[teams[0].id,teams[3].id],'Group B':[teams[1].id,teams[2].id]};
+    await staff('post',`/tournaments/categories/${c.id}/draw`,{version:c.version,mode:'MANUAL',groups}).expect(200);
+    c=(await detail(event.id)).categories[0];for(const m of c.matches)assert.ok(groups[m.group].includes(m.teamAId)&&groups[m.group].includes(m.teamBId));
+    await staff('post',`/tournaments/categories/${c.id}/actions`,{action:'RESET_DRAFT_DRAW',version:c.version}).expect(200);
+    c=(await detail(event.id)).categories[0];await staff('post',`/tournaments/categories/${c.id}/draw`,{version:c.version,mode:'LEVEL'}).expect(200);
+    c=(await detail(event.id)).categories[0];assert.equal(c.matches.length,2);
+    const memberships=c.matches.map(m=>[m.teamAId,m.teamBId]);assert.ok(memberships.some(pair=>pair.includes(teams[3].id)&&pair.includes(teams[0].id)));
+  });
+
 }
