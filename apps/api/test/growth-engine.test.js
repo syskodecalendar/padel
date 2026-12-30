@@ -1,9 +1,41 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { drawPlan, knockoutPlan, qualifierKnockoutPlan, roundRobinPlan, seedPositions, standings, validateScore, DEFAULT_SCORE_RULES } from '../src/services/growth/tournamentEngine.js';
+import { drawPlan, knockoutPlan, qualifierKnockoutPlan, roundRobinPlan, seedPositions, standings, validateScore, teamLevel, DEFAULT_SCORE_RULES } from '../src/services/growth/tournamentEngine.js';
+import { checkCategoryLevels, levelSchema } from '../src/services/growth/playerLevels.js';
 import { decodeAdminPermissions } from '../src/utils/adminPermissionCodec.js';
 
 const entries=n=>Array.from({length:n},(_,i)=>({id:`team-${i+1}`,teamName:`Team ${i+1}`}));
+test('manual knockout preserves chosen opponents, supports byes and rejects invalid membership',()=>{
+  const teams=entries(5),slots=[teams[4].id,null,teams[0].id,teams[1].id,teams[3].id,null,teams[2].id,null];
+  const plan=drawPlan({format:'KNOCKOUT'},teams,true,{mode:'MANUAL',slots});
+  assert.deepEqual(plan.matches.filter(m=>m.round===1).flatMap(m=>[m.teamAId,m.teamBId]),slots);
+  assert.equal(plan.matches.filter(m=>m.nextKey).length,6);
+  for(const invalid of [slots.slice(1),[...slots.slice(0,7),teams[0].id],slots.map(x=>x===teams[4].id?'outside-team':x),[null,null,...slots.filter(Boolean),null]])assert.throws(()=>drawPlan({format:'KNOCKOUT'},teams,true,{mode:'MANUAL',slots:invalid}));
+});
+test('manual groups retain every pair once within each chosen group',()=>{
+  const teams=entries(6),groups={'Group A':teams.slice(0,3).map(t=>t.id),'Group B':teams.slice(3).map(t=>t.id)};
+  const plan=drawPlan({format:'GROUP_KNOCKOUT',groupCount:2,qualifiersPerGroup:2},teams,true,{mode:'MANUAL',groups});
+  assert.deepEqual(plan.groups,groups);assert.equal(plan.matches.length,6);
+  for(const match of plan.matches)assert.ok(groups[match.group].includes(match.teamAId)&&groups[match.group].includes(match.teamBId));
+  assert.throws(()=>drawPlan({format:'GROUP_KNOCKOUT',groupCount:2,qualifiersPerGroup:2},teams,true,{mode:'MANUAL',groups:{...groups,'Group B':[teams[0].id,teams[4].id,teams[5].id]}}));
+  const robin=drawPlan({format:'ROUND_ROBIN'},teams,true,{mode:'MANUAL',slots:teams.map(t=>t.id).reverse()});
+  assert.equal(robin.matches.length,15);assert.equal(new Set(robin.matches.map(m=>[m.teamAId,m.teamBId].sort().join(':'))).size,15);
+});
+test('level seeding spreads stronger pairs and keeps explicit staff seeds',()=>{
+  const teams=entries(8).map((e,i)=>({...e,roster:[{level:i},{level:i}]}));
+  assert.equal(teamLevel({...teams[0],roster:[{level:0},{level:1}]}),.5);
+  const plan=drawPlan({format:'KNOCKOUT'},teams,true,{mode:'LEVEL'});
+  assert.deepEqual(plan.matches.filter(m=>m.round===1).map(m=>[m.teamAId,m.teamBId]),[['team-8','team-1'],['team-5','team-4'],['team-7','team-2'],['team-6','team-3']]);
+  teams[0].seed=1;assert.equal(drawPlan({format:'KNOCKOUT'},teams,true,{mode:'LEVEL'}).matches[0].teamAId,'team-1');
+  teams[1].roster[0].level=null;assert.equal(teamLevel(teams[1]),null);assert.throws(()=>drawPlan({format:'KNOCKOUT'},teams,true,{mode:'LEVEL'}),/Assess both/);
+});
+test('club levels accept zero, reject invalid values and require both players within category range',()=>{
+  for(const level of [0,3.25,7,null])assert.equal(levelSchema.parse({level,version:0,reason:'Club assessment'}).level,level);
+  for(const level of [-1,7.01,NaN,Infinity,3.123,'3'])assert.equal(levelSchema.safeParse({level,version:0,reason:'Club assessment'}).success,false);
+  checkCategoryLevels({minLevel:0,maxLevel:0},[{name:'New player',level:0}]);
+  checkCategoryLevels({},[{name:'Unrated player',level:null}]);
+  for(const level of [null,1.9,4.1])assert.throws(()=>checkCategoryLevels({minLevel:2,maxLevel:4},[{name:'Player',level}]));
+});
 test('knockout uses standard seed positions and explicit first-round byes',()=>{
   assert.deepEqual(seedPositions(8),[1,8,4,5,2,7,3,6]);
   const plan=knockoutPlan(entries(5));assert.equal(plan.length,7);

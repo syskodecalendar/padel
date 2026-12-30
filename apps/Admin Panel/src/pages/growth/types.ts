@@ -1,10 +1,10 @@
 export interface Page<T> { data: T[]; meta: { nextCursor: string | null } }
 export interface Data<T> { data: T }
-export interface Customer { id: string; fullName: string; email: string }
+export interface Customer { id: string; fullName: string; email: string; playerLevel?: {level:number|null;version:number;assessedAt:string|null} }
 export interface Options { customers: Customer[]; courts: {id: string; name: string}[] }
 export interface Entry {
   id: string; categoryId: string; captainId: string; partnerId: string; teamName: string;
-  roster: {id: string; name: string}[]; partnerStatus: string; approvalStatus: string;
+  roster: {id: string; name: string; level?:number|null}[]; partnerStatus: string; approvalStatus: string;
   status: string; paymentStatus: string; amountFils: number; seed: number | null;
   holdExpiresAt: string | null; checkedInAt: string | null; createdAt: string;
 }
@@ -12,7 +12,7 @@ export interface Match {
   id: string; stage: string; group: string | null; round: number; position: number;
   teamAId: string | null; teamBId: string | null; winnerId: string | null;
   status: string; outcome: string | null; score: [number, number][]; courtId: string | null;
-  startsAt: string | null; endsAt: string | null; nextMatchId: string | null; version: number;
+  startsAt: string | null; endsAt: string | null; nextMatchId: string | null; nextSlot?:string|null; version: number;
 }
 export interface Standing {
   entryId: string; teamName: string; position: number; played: number; wins: number;
@@ -21,7 +21,7 @@ export interface Standing {
 }
 export interface Category {
   id: string; eventId: string; name: string; format: string; capacity: number; entryFeeFils: number;
-  eligibility: string; approvalRequired: boolean; waitlistEnabled: boolean; holdMinutes: number;
+  eligibility: string; minLevel:number|null; maxLevel:number|null; approvalRequired: boolean; waitlistEnabled: boolean; holdMinutes: number;
   groupCount: number; qualifiersPerGroup: number; minRestMinutes: number; version: number; status: string;
   scoreRules: {bestOf: number; gamesPerSet: number; finalSetMatchTiebreak: boolean; goldenPoint: boolean};
   drawPublishedAt: string | null; winnersPublishedAt: string | null; entries: Entry[]; matches: Match[];

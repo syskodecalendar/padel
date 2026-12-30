@@ -41,11 +41,47 @@ export function roundRobinPlan(entries, group = "League", positionOffset = 0) {
   return matches;
 }
 
-export function drawPlan(category, entries, random = true) {
+export function teamLevel(entry) {
+  const roster = entry.roster ?? [];
+  return roster.length === 2 && roster.every(p => Number.isFinite(p.level)) ? Math.round(roster.reduce((sum,p) => sum+p.level,0)/2*100)/100 : null;
+}
+
+function manualDraw(category, entries, {slots,groups}) {
+  const ids = new Set(entries.map(e => e.id));
+  const validate = list => {
+    check(list.length === ids.size && new Set(list).size === ids.size && list.every(id => ids.has(id)), 'INVALID_MANUAL_DRAW', 'Place every confirmed team exactly once; no duplicates or outside teams', 400);
+  };
+  if (category.format === 'GROUP_KNOCKOUT') {
+    const names = Array.from({length:category.groupCount},(_,i)=>`Group ${String.fromCharCode(65+i)}`);
+    check(groups && Object.keys(groups).length === names.length && names.every(name => Array.isArray(groups[name])), 'INVALID_GROUPS', 'Assign teams to each configured group', 400);
+    validate(names.flatMap(name => groups[name]));
+    check(names.every(name => groups[name].length >= Math.max(2,category.qualifiersPerGroup)), 'INVALID_GROUP_SIZE', 'Each group needs at least two teams and enough teams for its qualifiers', 400);
+    return {matches:names.flatMap((name,i)=>roundRobinPlan(groups[name].map(id=>({id})),name,i*128)),groups};
+  }
+  check(Array.isArray(slots), 'MANUAL_SLOTS_REQUIRED', 'Select a team for each draw position', 400);
+  validate(slots.filter(id=>id != null));
+  if (category.format === 'ROUND_ROBIN') {
+    check(slots.length === entries.length && slots.every(Boolean), 'INVALID_MANUAL_DRAW', 'The fixture order must contain every team without empty positions', 400);
+    return {matches:roundRobinPlan(slots.map(id=>({id}))),groups:{League:slots}};
+  }
+  const size = 2 ** Math.ceil(Math.log2(entries.length));
+  check(slots.length === size, 'INVALID_MANUAL_DRAW', `This draw needs exactly ${size} positions, including byes`, 400);
+  for (let i=0;i<size;i+=2) check(slots[i] || slots[i+1], 'EMPTY_PAIRING', 'A first-round match cannot contain two byes', 400);
+  const matches = knockoutPlan(entries);
+  for (const match of matches.filter(m=>m.round===1)) {
+    match.teamAId=slots[match.position*2];match.teamBId=slots[match.position*2+1];
+  }
+  return {matches,groups:{}};
+}
+
+export function drawPlan(category, entries, random = true, settings = {}) {
+  check(entries.length >= 2, 'TEAMS_REQUIRED', 'At least two teams are required');
+  if (settings.mode === 'MANUAL') return manualDraw(category,entries,settings);
   const seeded = entries.filter(e => e.seed != null).sort((a,b) => a.seed-b.seed);
   check(seeded.every((e,i)=>e.seed===i+1), "INVALID_SEEDS", "Assign consecutive seeds starting at 1, without gaps");
   const unseeded = entries.filter(e => e.seed == null);
-  const ordered = [...seeded, ...(random ? shuffled(unseeded) : unseeded)];
+  if (settings.mode === 'LEVEL') check(entries.every(e=>teamLevel(e)!=null), 'PLAYER_LEVEL_REQUIRED', 'Assess both players in every team before generating a level-seeded draw', 400);
+  const ordered = [...seeded, ...(settings.mode === 'LEVEL' ? [...unseeded].sort((a,b)=>teamLevel(b)-teamLevel(a)||a.id.localeCompare(b.id)) : random ? shuffled(unseeded) : unseeded)];
   if (category.format === "KNOCKOUT") return { matches: knockoutPlan(ordered), groups: {} };
   if (category.format === "ROUND_ROBIN") return { matches: roundRobinPlan(ordered), groups: { League: ordered.map(e => e.id) } };
   check(category.groupCount >= 2 && category.groupCount <= Math.floor(entries.length / 2), "INVALID_GROUP_COUNT", "Each group requires at least two teams");

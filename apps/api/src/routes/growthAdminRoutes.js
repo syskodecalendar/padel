@@ -5,6 +5,7 @@ import { prisma } from "../db.js";
 import { requireGrowth, requireGrowthPage, clubFor, check, idempotencyKey, pageArgs, pageResult } from "../services/growth/common.js";
 import * as t from "../services/growth/tournamentService.js";
 import * as l from "../services/growth/loyaltyService.js";
+import * as levels from "../services/growth/playerLevels.js";
 import * as f from "../services/growth/feedbackService.js";
 
 const router=createRouter();router.use(requireGrowth);
@@ -16,11 +17,13 @@ const action=z.object({action:z.string().min(1).max(40),version:z.number().int()
 async function options(req,res) {
   const clubId=await clubFor(req);
   const [customers,courts]=await Promise.all([
-    prisma.user.findMany({where:{clubId,role:{in:['MEMBER','GUEST']}},select:{id:true,fullName:true,email:true},orderBy:{fullName:'asc'},take:5000}),
+    prisma.user.findMany({where:{clubId,role:{in:['MEMBER','GUEST']}},select:{id:true,fullName:true,email:true,tournamentLevels:{where:{clubId},select:{level:true,version:true,assessedAt:true}}},orderBy:{fullName:'asc'},take:5000}),
     prisma.court.findMany({where:{clubId,isActive:true},select:{id:true,name:true},orderBy:{name:'asc'}})
-  ]);res.json({data:{customers,courts}});
+  ]);res.json({data:{customers:customers.map(({tournamentLevels,...customer})=>({...customer,playerLevel:levels.safeLevel(tournamentLevels[0])})),courts}});
 }
 tournaments.get('/options',options);loyalty.get('/options',options);
+
+tournaments.put('/players/:userId/level',async(req,res)=>res.json({data:await levels.savePlayerLevel(await clubFor(req),req.user,req.params.userId,req.body)}));
 
 tournaments.get('/',async(req,res)=>{
   const clubId=await clubFor(req);const rows=await prisma.tournamentEvent.findMany({where:{clubId},orderBy:[{startsAt:'desc'},{id:'desc'}],...pageArgs(req.query),include:{categories:{select:{id:true,name:true,format:true,status:true,capacity:true,winnersPublishedAt:true,_count:{select:{entries:true,matches:true}}}}}});
@@ -33,7 +36,7 @@ tournaments.post('/:id/actions',async(req,res)=>res.json({data:await t.eventActi
 tournaments.post('/:id/categories',async(req,res)=>res.status(201).json({data:await t.saveCategory(await clubFor(req),req.user,req.params.id,req.body)}));
 tournaments.put('/:eventId/categories/:id',async(req,res)=>res.json({data:await t.saveCategory(await clubFor(req),req.user,req.params.eventId,req.body,req.params.id)}));
 tournaments.post('/categories/:id/draw',async(req,res)=>{
-  const data=z.object({version:z.number().int().positive(),preview:z.boolean().default(false),random:z.boolean().default(true)}).strict().parse(req.body);
+  const data=z.object({version:z.number().int().positive(),preview:z.boolean().default(false),random:z.boolean().default(true),mode:z.enum(['RANDOM','LEVEL','MANUAL']).default('RANDOM'),slots:z.array(z.string().min(1).nullable()).min(2).max(128).optional(),groups:z.record(z.array(z.string().min(1)).max(128)).optional()}).strict().parse(req.body);
   res.json({data:await t.makeDraw(await clubFor(req),req.user,req.params.id,data)});
 });
 tournaments.post('/categories/:id/actions',async(req,res)=>res.json({data:await t.categoryAction(await clubFor(req),req.user,req.params.id,action.parse(req.body))}));

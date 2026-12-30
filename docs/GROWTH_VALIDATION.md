@@ -49,3 +49,13 @@ Tests used fresh local PostgreSQL 17 scratch clusters. They did not use Render's
 7. Give Lovable GROWTH_API.md and rebuild its customer app against the implemented routes/capabilities. Confirm actual customer→admin and staff→customer updates after deployment.
 
 The original live site is outside this deployment. Do not run the standalone seed/migration commands against its database.
+
+
+### Visual bracket, club levels and manual draws — 30 December 2026
+
+- Strict growth-page TypeScript check and Render production build passed.
+- 16 focused unit/layout/render tests passed, including non-overlapping bracket cards and actual feeder links for 2–128 positions, manual knockout membership/byes, manual groups, full round-robin fixtures, level seeding and inclusive level validation.
+- 19 real PostgreSQL HTTP integration scenarios and 3 court availability regression scenarios passed using a fresh loopback-only `padel_club_local` database. This includes the 4 new level/manual-draw scenarios plus existing tournament, loyalty, feedback and access-control coverage.
+- New HTTP coverage: own read-only assessments; cross-club rejection; stale version rejection; zero level; invalid range; both-player eligibility at registration and draw; manual slot persistence and bye advancement; unpublished privacy; published draw lock; immutable draw level snapshots; manual group membership; level-seeded automatic group draw.
+- Migration applied successfully to a fresh isolated database alongside all prior migrations. No original live or Render database was accessed for these tests.
+- Browser visual review is not included in this automated validation. The graph geometry, rendered component markup, TypeScript and production bundle are checked separately.

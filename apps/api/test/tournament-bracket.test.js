@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import Module, { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+const requireAdmin=createRequire(new URL('../../Admin Panel/package.json',import.meta.url));
+const ts=requireAdmin('typescript');
+
+const source=readFileSync(new URL('../../Admin Panel/src/pages/growth/bracketLayout.ts',import.meta.url),'utf8');
+const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2020}}).outputText;
+const {bracketLayout,cardWidth,cardHeight}=await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+function fixtures(size){const result=[];for(let round=1,count=size/2;count>=1;round++,count/=2)for(let position=0;position<count;position++)result.push({id:`${round}:${position}`,stage:'KNOCKOUT',round,position,nextSlot:position%2?'B':'A',nextMatchId:count>1?`${round+1}:${Math.floor(position/2)}`:null});return result;}
+test('bracket cards never overlap; all feeders connect to the real destination for 2–128 teams',()=>{
+  for(const size of [2,4,8,16,32,64,128]){
+    const matches=fixtures(size),graph=bracketLayout(matches);
+    assert.equal(graph.nodes.length,size-1);assert.equal(graph.edges.length,size-2);
+    for(const node of graph.nodes){assert.ok(node.x>=0&&node.y>=0&&node.x+cardWidth<=graph.width&&node.y+cardHeight<=graph.height);for(const other of graph.nodes.filter(n=>n.match.id!==node.match.id&&n.x===node.x))assert.ok(Math.abs(node.y-other.y)>=cardHeight);}
+    for(const edge of graph.edges){assert.equal(edge.from.nextMatchId,edge.to.id);assert.ok(!edge.path.includes('NaN'));}
+    const final=graph.nodes.find(n=>!n.match.nextMatchId),first=graph.nodes.filter(n=>n.match.round===1);assert.equal(final.y,(first[0].y+first[first.length-1].y)/2);
+  }
+});
+test('group fixtures produce no fake knockout graph and unresolved feeders remain connected',()=>{
+  assert.equal(bracketLayout([{stage:'GROUP',round:1,position:0}]).nodes.length,0);
+  const graph=bracketLayout(fixtures(8).reverse());assert.equal(graph.edges.length,6);assert.equal(graph.nodes[0].match.id,'1:0');
+});
+
+test('bracket renders real scores, unresolved feeders, byes and group fixtures without inventing winners',async()=>{
+  const {build}=requireAdmin('esbuild');
+  const file=fileURLToPath(new URL('../../Admin Panel/src/pages/growth/TournamentBracket.tsx',import.meta.url));
+  const bundled=await build({entryPoints:[file],bundle:true,platform:'node',format:'cjs',write:false,loader:{'.css':'empty'},define:{'import.meta.env':'{}'},jsx:'automatic',external:['react','react/jsx-runtime']});
+  const compiled=new Module(file);compiled.filename=file;compiled.paths=Module._nodeModulePaths(path.dirname(file));compiled._compile(bundled.outputFiles[0].text,file);
+  const {TournamentBracket,GroupStandings}=compiled.exports;
+  const React=requireAdmin('react'),{renderToStaticMarkup}=requireAdmin('react-dom/server');
+  const entries=[1,2,3].map(n=>({id:`team-${n}`,teamName:`Team ${n}`,status:'CONFIRMED',roster:[{level:3},{level:4}],seed:n}));
+  const matches=fixtures(4).map(m=>({...m,teamAId:null,teamBId:null,winnerId:null,status:'PENDING',outcome:null,score:[],startsAt:null}));
+  Object.assign(matches[0],{teamAId:'team-1',teamBId:'team-2',winnerId:'team-1',status:'COMPLETED',outcome:'PLAYED',score:[[6,4],[6,3]]});
+  Object.assign(matches[1],{teamAId:'team-3',winnerId:'team-3',status:'COMPLETED',outcome:'BYE'});
+  Object.assign(matches[2],{teamAId:'team-1',teamBId:'team-3'});
+  const category={name:'Club doubles',format:'KNOCKOUT',entries,matches,drawPublishedAt:null,standings:[]};
+  const render=c=>renderToStaticMarkup(React.createElement(TournamentBracket,{category:c,courts:[],onSchedule:()=>{},onScore:()=>{},busy:false}));
+  const html=render(category);assert.match(html,/Road to the trophy/);assert.match(html,/Automatic advancement/);assert.match(html,/The title awaits/);assert.match(html,/Average club level/);assert.match(html,/6<\/span>/);assert.match(html,/Semi-finals/);
+  matches[0].status='PENDING';matches[0].winnerId=null;matches[2].teamAId=null;
+  assert.match(render(category),/Winner of R1/);
+  const league={...category,format:'ROUND_ROBIN',matches:[{...matches[0],stage:'GROUP',group:'League'}]};
+  assert.match(render(league),/League fixtures/);assert.ok(!render(league).includes('Road to the trophy'));
+  const groups=renderToStaticMarkup(React.createElement(GroupStandings,{category:{...league,standings:[{group:'League',rows:[{entryId:'team-1',teamName:'Team 1',position:1,played:1,wins:1,losses:0,setDifference:2,gameDifference:5,tablePoints:2}]}]}}));
+  assert.match(groups,/Table rules &amp; fixtures/);assert.match(groups,/Team 1 vs Team 2/);
+});

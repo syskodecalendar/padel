@@ -136,3 +136,28 @@ Old Lovable tournament/points data has not been automatically migrated or delete
 Run `npm run test:growth` for engine/permission tests. PostgreSQL integration runs when `GROWTH_TEST_DATABASE_URL` points to a fresh loopback-only `/padel_club_local` database with both standalone migrations applied. These integration tests insert fixtures; never point them at a populated user database. Run `npm run typecheck:growth -w padel-club-admin` and `npm run render:build` for the new UI. The repository-wide admin typecheck still has pre-existing errors in unrelated mappers/mock data/pages; the new growth page typecheck is separate and strict.
 
 For Lovable: implement the customer screens from the earlier prompt against **this** implemented contract, check `/capabilities`, preserve Tap test source, and explicitly handle unsupported payment/checkout features. Use the existing customer authentication session and a single API client. Rebuild the APK after integrating.
+
+
+## Player levels and visual draws (30 December 2026)
+
+The additive `20261230160000_tournament_levels` migration creates club-scoped skill assessments. Existing players remain unrated; existing categories remain open. No passwords or external ratings are changed. Assessments use a club 0–7 scale, up to two decimal places, independent of Playtomic. The descriptive admin bands are a club guide, not an official federation ranking. Scores do not automatically change a player's assessment.
+
+- Staff `GET /api/admin/v1/tournaments/options`: each customer now includes `playerLevel: { level: number|null, version, assessedAt, scale }`.
+- Staff `PUT /api/admin/v1/tournaments/players/{userId}/level`: `{ "level": 3.25, "version": 0, "reason": "Coach assessment" }`. Version 0 is required for the first assessment; subsequent edits use the returned version. Null marks the player unrated. Requires tournament section access, same-club MEMBER/GUEST account, and an audit reason. Assessments update open registration snapshots only; generated draws retain their snapshot.
+- Customer `GET /api/mobile/v1/me/padel-level`: authenticated own assessment only, `{ data: { level, version, assessedAt, scale: {id:"CLUB_0_7",min:0,max:7,source:"CLUB_ASSESSED",description} } }`. No customer write route.
+- Category create/update accepts nullable `minLevel` and `maxLevel`, each 0–7. Both empty means open. When either bound is set, both players must be assessed and inside the permitted inclusive range. This is checked on entry and again before drawing. Category rules still lock after the first entry. Mobile list/detail includes these bounds.
+- Published public draw entries add nullable `teamLevel` (mean of the two snapshot levels); they do not expose player IDs or private assessment notes.
+
+`POST /api/admin/v1/tournaments/categories/{categoryId}/draw` retains `version`, optional `preview` and `random`, and now accepts `mode`:
+
+| Mode | Input and behavior |
+| --- | --- |
+| `RANDOM` (default) | Existing consecutive staff seeds first; remaining teams shuffled unless legacy `random:false` is supplied. |
+| `LEVEL` | Both players in every confirmed pair must be assessed. Explicit consecutive staff seeds stay first; the remaining pairs are ranked by average level, highest first. Knockout seeding spreads strong pairs across the bracket; groups use the existing snake allocation. |
+| `MANUAL`, knockout | `slots: [entryId, entryId, entryId, null, ...]`, first round in match order (A then B). Array length is the next power of two; null is a bye. Every confirmed team must occur once. Two byes cannot share a first-round match. Manual placement overrides seed protection. |
+| `MANUAL`, groups + knockout | `groups: {"Group A":[entryIds],"Group B":[entryIds],...}`. Every configured group must exist and every confirmed team must occur once. Each group requires at least two teams and enough for its qualifier count. Fixtures within the chosen groups remain a complete round robin. Knockout qualifiers follow the existing automatic qualification logic. |
+| `MANUAL`, round robin | `slots: [entryIds]`, no nulls, each confirmed team once. Sets rotation order and first-round opponents while retaining every required league pairing. |
+
+All generation produces an unpublished draft. Reset an unpublished draw to change pairings. Published draws remain locked, including after results. Generation validates membership inside the club transaction and audits the chosen mode, placements and level snapshots. The admin graph renders actual `nextMatchId` / `nextSlot` links, scores, byes, winner state, zoom, team highlighting, list view and a printable match list. It never generates a second bracket in the browser.
+
+Level reference researched: [Playtomic's published 0–7 scale](https://playerhelp.playtomic.com/hc/en-gb/articles/19831827459345-The-Playtomic-Levels-ups-downs). This application does not use the Playtomic ranking algorithm or synchronize its ratings.
