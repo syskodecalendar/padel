@@ -6,6 +6,12 @@ on the same service. Docker is not required for this deployment.
 The original live website and its database are separate from this staging setup.
 
 Your existing Lovable interface will use these APIs for accounts and bookings.
+
+Tournament and loyalty administration is available at `/admin/tournaments` and
+`/admin/loyalty`. See [the implemented Lovable API contract](docs/GROWTH_API.md)
+and [validation/deployment notes](docs/GROWTH_VALIDATION.md). Loyalty starts
+disabled until you review its rules. Tap settlement and automatic points-at-checkout
+discounts are separate integration work; the API capability response makes this explicit.
 Tournaments remain in the existing Lovable implementation for this phase.
 
 ## 1. Upload the source to a private GitHub repository

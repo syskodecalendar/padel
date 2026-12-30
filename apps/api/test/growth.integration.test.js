@@ -1,0 +1,200 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+
+const database=process.env.GROWTH_TEST_DATABASE_URL;
+if(!database){test('growth PostgreSQL integration (set GROWTH_TEST_DATABASE_URL for isolated local DB)',{skip:true},()=>{});}
+else {
+  const url=new URL(database);
+  assert.ok(['127.0.0.1','localhost'].includes(url.hostname)&&url.pathname==='/padel_club_local','Integration tests only use an isolated loopback padel_club_local database');
+  process.env.DATABASE_URL=database;process.env.NODE_ENV='test';process.env.LOCAL_ISOLATED='false';delete process.env.APP_PROFILE;
+  process.env.FRONTEND_URL='http://localhost:5173';process.env.JWT_ACCESS_SECRET='test-access-only-'.repeat(4);process.env.JWT_REFRESH_SECRET='test-refresh-only-'.repeat(4);process.env.JWT_REGISTRATION_SECRET='test-registration-only-'.repeat(4);
+  for(const key of ['BENEFIT_GATEWAY_ENABLED','BENEFIT_PAY_ENABLED','BENEFIT_ENABLED','EAZY_GATEWAY_ENABLED','EAZY_APPLE_PAY_ENABLED'])process.env[key]='false';
+  const request=(await import('supertest')).default;
+  const bcrypt=(await import('bcryptjs')).default;
+  const {default:app}=await import('../src/app.js');
+  const{prisma}=await import('../src/db.js');
+  const{signAccessToken,AUTH_PORTALS}=await import('../src/services/tokenService.js');
+  const loyalty=await import('../src/services/growth/loyaltyService.js');
+  const club=await prisma.club.create({data:{name:'Growth integration club',currencyCode:'BHD',timezone:'Asia/Bahrain'}});
+  const otherClub=await prisma.club.create({data:{name:'Other isolated club'}});
+  const passwordHash=await bcrypt.hash('TestOnlyPassword_2026',4);
+  const admin=await prisma.user.create({data:{email:`admin-${randomUUID()}@local.test`,fullName:'Test owner',role:'CLUB_ADMIN',clubId:club.id,passwordHash}});
+  const users=[];
+  for(let i=0;i<40;i++)users.push(await prisma.user.create({data:{email:`customer-${i}-${randomUUID()}@local.test`,fullName:`Player ${i+1}`,role:'MEMBER',clubId:club.id,passwordHash}}));
+  const outsider=await prisma.user.create({data:{email:`outsider-${randomUUID()}@local.test`,fullName:'Other customer',role:'MEMBER',clubId:otherClub.id,passwordHash}});
+  const courts=[];for(let i=0;i<3;i++)courts.push(await prisma.court.create({data:{name:`Test court ${i+1}`,clubId:club.id,surface:'INDOOR',basePrice:12,basePriceMinor:1200n,currencyCode:'BHD',allowedDurationMinutes:[60,90,120]}}));
+  const templates=[];for(const court of courts)for(let day=0;day<7;day++)for(let minute=360;minute<1440;minute+=30){const time=m=>m>=1440?'00:00':`${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`;templates.push({courtId:court.id,dayOfWeek:day,startLocalTime:time(minute),endLocalTime:time(minute+30),priceMinor:600n,currencyCode:'BHD'});}
+  await prisma.courtSlotTemplate.createMany({data:templates});
+  const tokens=new Map();
+  for(const u of [...users,outsider]){const s=await prisma.authSession.create({data:{userId:u.id,refreshTokenHash:randomUUID(),expiresAt:new Date(Date.now()+86400000)}});tokens.set(u.id,signAccessToken(u,s.id));}
+  const adminCookie=`${AUTH_PORTALS.admin.access}=${signAccessToken(admin)}`;
+  const api='/api/admin/v1',mobile='/api/mobile/v1';
+  function staff(method,path,body){const r=request(app)[method](api+path).set('Cookie',adminCookie).set('X-Auth-Portal','admin').set('Origin','http://localhost:5173');return body===undefined?r:r.send(body);}
+  function customer(u,method,path,body,key){const r=request(app)[method](mobile+path).set('Authorization',`Bearer ${tokens.get(u.id)}`);if(key)r.set('X-Idempotency-Key',key);return body===undefined?r:r.send(body);}
+  const future=new Date(Date.now()+10*86400000),later=new Date(Date.now()+12*86400000);
+  async function eventAndCategory(format='KNOCKOUT',extra={}){
+    const e=(await staff('post','/tournaments',{title:`Integration ${format}`,venue:'Test venue',description:'Test event',startsAt:future.toISOString(),endsAt:later.toISOString(),registrationOpensAt:new Date(Date.now()-86400000).toISOString(),registrationClosesAt:new Date(Date.now()+5*86400000).toISOString(),rules:'Test best of three; head-to-head, set and game tiebreaks.',refundPolicy:'Contact the club before registration closes.',prizes:'Trophy'}).expect(201)).body.data;
+    const c=(await staff('post',`/tournaments/${e.id}/categories`,{name:'Open doubles',format,capacity:16,entryFeeFils:0,...extra}).expect(201)).body.data;
+    await staff('post',`/tournaments/${e.id}/actions`,{action:'PUBLISH',version:e.version}).expect(200);return{event:e,category:c};
+  }
+  async function addTeam(category,index,extra={}){
+    const u=users[index*2],partner=users[index*2+1];
+    return(await staff('post','/tournaments/entries',{categoryId:category.id,teamName:`Team ${index+1}`,captainId:u.id,partnerEmail:partner.email,acceptedTerms:true,partnerConsentRecorded:true,notes:'Both players accepted test event rules.',...extra}).set('X-Idempotency-Key',randomUUID()).expect(201)).body.data;
+  }
+  async function detail(id){return(await staff('get',`/tournaments/${id}`).expect(200)).body.data;}
+  async function publishDraw(e){let c=(await detail(e.id)).categories[0];await staff('post',`/tournaments/categories/${c.id}/draw`,{version:c.version,random:false}).expect(200);c=(await detail(e.id)).categories[0];await staff('post',`/tournaments/categories/${c.id}/actions`,{action:'PUBLISH_DRAW',version:c.version}).expect(200);}
+  async function finishMatches(e,stage){
+    for(let count=0;count<150;count++){
+      const c=(await detail(e.id)).categories[0];
+      const m=c.matches.find(m=>m.status!=='COMPLETED'&&m.teamAId&&m.teamBId&&(!stage||m.stage===stage));if(!m)return c;
+      await staff('post',`/tournaments/matches/${m.id}/result`,{version:m.version,outcome:'PLAYED',score:[[6,4],[6,3]],reason:'Score verified by test official'}).expect(200);
+    }throw Error('Progression did not terminate');
+  }
+  test.after(async()=>{assert.equal((await prisma.user.findUnique({where:{id:admin.id}})).passwordHash,passwordHash,'Admin password remains unchanged');await prisma.$disconnect();});
+
+  test('customer API cannot access staff sections; cross-club event is private',async()=>{
+    await request(app).get(api+'/tournaments').expect(401);
+    await customer(users[0],'get','/admin/v1/tournaments').expect(404);
+    await request(app).get(api+'/tournaments').set('Cookie',`${AUTH_PORTALS.member.access}=${signAccessToken(users[0])}`).expect(403);
+    const{event}=await eventAndCategory();await customer(outsider,'get',`/tournaments/${event.id}`).expect(404);
+    const scoped=await prisma.user.create({data:{email:`limited-${randomUUID()}@local.test`,fullName:'Limited staff',clubId:club.id,role:'CLUB_ADMIN',adminPermission:{create:{clubId:club.id,permissions:{pages:['bookings'],roleLabel:'Staff'}}}}});
+    await request(app).get(api+'/loyalty/program').set('Cookie',`${AUTH_PORTALS.admin.access}=${signAccessToken(scoped)}`).expect(403);
+  });
+  test('mobile partner acceptance confirms a free team; retries are idempotent',async()=>{
+    const{event,category}=await eventAndCategory();const key=randomUUID(),body={categoryId:category.id,teamName:'Mobile team',partnerEmail:users[1].email,acceptedTerms:true};
+    const created=(await customer(users[0],'post',`/tournaments/${event.id}/entries`,body,key).expect(201)).body.data;assert.equal(created.status,'HELD');assert.equal(created.partnerStatus,'INVITED');
+    assert.equal((await customer(users[0],'post',`/tournaments/${event.id}/entries`,body,key).expect(201)).body.data.id,created.id);
+    await customer(users[0],'post',`/tournaments/${event.id}/entries`,{...body,teamName:'Changed'},key).expect(409);
+    await customer(users[0],'post',`/tournaments/${event.id}/entries`,body,randomUUID()).expect(409);
+    await customer(users[2],'post',`/tournament-invitations/${created.id}/respond`,{accept:true}).expect(404);
+    const accepted=(await customer(users[1],'post',`/tournament-invitations/${created.id}/respond`,{accept:true}).expect(200)).body.data;assert.equal(accepted.status,'CONFIRMED');
+    assert.ok((await detail(event.id)).categories[0].entries.some(e=>e.id===created.id&&e.status==='CONFIRMED'));
+  });
+  test('last-place requests serialize and paid entries never fake confirmation',async()=>{
+    const{category}=await eventAndCategory('KNOCKOUT',{capacity:2,waitlistEnabled:false,entryFeeFils:1001});
+    const first=await addTeam(category,0);assert.equal(first.paymentStatus,'PENDING');assert.equal(first.status,'HELD');assert.equal(first.amountFils,1001);
+    const make=i=>staff('post','/tournaments/entries',{categoryId:category.id,teamName:`Race team ${i}`,captainId:users[i*2].id,partnerEmail:users[i*2+1].email,acceptedTerms:true,partnerConsentRecorded:true,notes:'Consent recorded for concurrency test'}).set('X-Idempotency-Key',randomUUID());
+    const results=await Promise.all([make(1),make(2)]);assert.deepEqual(results.map(r=>r.status).sort(),[201,409]);
+  });
+  test('waitlist promotion is an expiring offer requiring captain acceptance',async()=>{
+    const{category}=await eventAndCategory('KNOCKOUT',{capacity:2});
+    const first=await addTeam(category,0);await addTeam(category,1);const waiting=await addTeam(category,2);assert.equal(waiting.status,'WAITLIST');
+    await staff('post',`/tournaments/entries/${first.id}/actions`,{action:'WITHDRAW',reason:'Test captain requested withdrawal'}).expect(200);
+    const offer=(await staff('post',`/tournaments/entries/${waiting.id}/actions`,{action:'PROMOTE',reason:'First waitlisted team offered open place'}).expect(200)).body.data;assert.equal(offer.status,'OFFERED');
+    await customer(users[5],'post',`/waitlist-offers/${waiting.id}/respond`,{accept:true}).expect(404);
+    const accepted=(await customer(users[4],'post',`/waitlist-offers/${waiting.id}/respond`,{accept:true}).expect(200)).body.data;assert.equal(accepted.status,'CONFIRMED');
+  });
+  test('five-team knockout handles byes, publishes winners and safely reopens a final',async()=>{
+    const{event,category}=await eventAndCategory('KNOCKOUT',{capacity:8});for(let i=0;i<5;i++)await addTeam(category,i);
+    await publishDraw(event);let c=(await detail(event.id)).categories[0];assert.equal(c.matches.length,7);assert.equal(c.matches.filter(m=>m.outcome==='BYE').length,3);
+    c=await finishMatches(event);assert.equal(c.status,'COMPLETED');assert.equal(c.placements.length,2);
+    const prior=(await customer(users[0],'get',`/tournaments/${event.id}/winners`).expect(200)).body.data[0];assert.equal(prior.placements.length,0);
+    await staff('post',`/tournaments/categories/${c.id}/actions`,{action:'PUBLISH_WINNERS',version:c.version}).expect(200);
+    assert.equal((await customer(users[0],'get',`/tournaments/${event.id}/winners`).expect(200)).body.data[0].placements.length,2);
+    const final=c.matches.find(m=>!m.nextMatchId);await staff('post',`/tournaments/matches/${final.id}/reopen`,{version:final.version,reason:'Official correction requested'}).expect(200);
+    assert.equal((await customer(users[0],'get',`/tournaments/${event.id}/winners`).expect(200)).body.data[0].placements.length,0);
+  });
+  test('round robin and group qualifiers generate valid charts and standings',async()=>{
+    for(const format of ['ROUND_ROBIN','GROUP_KNOCKOUT']){
+      const{event,category}=await eventAndCategory(format,{capacity:8,groupCount:2,qualifiersPerGroup:2});const count=format==='ROUND_ROBIN'?5:8;
+      for(let i=0;i<count;i++)await addTeam(category,i);await publishDraw(event);
+      let c=(await detail(event.id)).categories[0];assert.equal(c.matches.filter(m=>m.stage==='GROUP').length,format==='ROUND_ROBIN'?10:12);
+      c=await finishMatches(event,'GROUP');
+      if(c.status!=='COMPLETED'&&!c.matches.some(m=>m.stage==='KNOCKOUT'))await staff('post',`/tournaments/categories/${c.id}/actions`,{action:'RESOLVE_TIE',version:c.version,reason:'Official order recorded after complete statistics',order:c.entries.filter(e=>e.status==='CONFIRMED').map(e=>e.id)}).expect(200);
+      c=(await detail(event.id)).categories[0];
+      if(format==='ROUND_ROBIN')assert.equal(c.status,'COMPLETED');else{assert.equal(c.matches.filter(m=>m.stage==='KNOCKOUT').length,3);assert.equal((await finishMatches(event)).status,'COMPLETED');}
+    }
+  });
+  test('court/player reservations reject overlapping matches, bookings and maintenance',async()=>{
+    const{event,category}=await eventAndCategory('KNOCKOUT',{capacity:4});for(let i=0;i<4;i++)await addTeam(category,i);await publishDraw(event);
+    let c=(await detail(event.id)).categories[0];const [a,b]=c.matches.filter(m=>m.round===1);const start=new Date(future.getTime()+3600000).toISOString();
+    await staff('post',`/tournaments/matches/${a.id}/schedule`,{version:a.version,courtId:courts[0].id,startsAt:start,durationMinutes:90}).expect(200);
+    await staff('post',`/tournaments/matches/${b.id}/schedule`,{version:b.version,courtId:courts[0].id,startsAt:start,durationMinutes:90}).expect(409);
+    await assert.rejects(()=>prisma.booking.create({data:{id:'BK-GROWTH-CONFLICT',clubId:club.id,courtId:courts[0].id,userId:users[30].id,startTime:new Date(start),endTime:new Date(Date.parse(start)+3600000),durationMinutes:60,totalAmount:12,totalMinor:1200n,currencyCode:'BHD'}}),/GROWTH_SCHEDULE_CONFLICT/);
+    await assert.rejects(()=>prisma.slotBlock.create({data:{clubId:club.id,courtId:courts[0].id,blockDate:new Date(start.slice(0,10)),reason:'Maintenance'}}),/GROWTH_SCHEDULE_CONFLICT/);
+    const cOther=await eventAndCategory();await addTeam(cOther.category,0);await addTeam(cOther.category,1);await publishDraw(cOther.event);
+    const other=(await detail(cOther.event.id)).categories[0].matches[0];await staff('post',`/tournaments/matches/${other.id}/schedule`,{version:other.version,courtId:courts[1].id,startsAt:start,durationMinutes:90}).expect(409);
+  });
+  test('loyalty starts disabled; configured enrollment creates a private real QR identity',async()=>{
+    const p=(await staff('get','/loyalty/program').expect(200)).body.data;assert.equal(p.enabled,false);
+    await customer(users[0],'post','/loyalty/enroll',{acceptedTerms:true}).expect(409);
+    await staff('put','/loyalty/program',{...p,enabled:true,terms:'Test loyalty terms: eligible net paid completed bookings earn points.'}).expect(200);
+    for(const u of users.slice(0,4))await customer(u,'post','/loyalty/enroll',{acceptedTerms:true}).expect(201);
+    const card=(await customer(users[0],'get','/loyalty/me/card').expect(200)).body.data;assert.ok(card.qrPayload.startsWith('padel-loyalty:PTC-'));assert.equal(card.availablePoints,0);
+    await staff('get',`/loyalty/accounts/${users[0].id}/card.svg`).expect('Content-Type',/svg/).expect(200);
+    await customer(outsider,'get',`/loyalty/accounts/${users[0].id}`).expect(404);
+  });
+  test('booking earning and refund reversal are idempotent; spent points become recoverable debt',async()=>{
+    const booking=await prisma.booking.create({data:{id:`BK-GROWTH-EARN-${randomUUID()}`,clubId:club.id,courtId:courts[0].id,userId:users[0].id,startTime:new Date(Date.now()-7200000),endTime:new Date(Date.now()-3600000),durationMinutes:60,totalAmount:12,totalMinor:1200n,currencyCode:'BHD',status:'COMPLETED',paymentStatus:'CONFIRMED',completedAt:new Date(Date.now()+1000)}});
+    await loyalty.syncBookingLoyalty(booking.id);await loyalty.syncBookingLoyalty(booking.id);
+    assert.equal((await customer(users[0],'get','/loyalty/me').expect(200)).body.data.availablePoints,120);
+    const reward=(await staff('post','/loyalty/rewards',{title:'Test rental voucher',description:'Test reward',type:'EQUIPMENT',pointsCost:100,valueFils:1000,stock:1,perMemberLimit:1,validityDays:30,terms:'Test terms',isActive:true}).expect(201)).body.data;
+    const key=randomUUID();const redemption=(await customer(users[0],'post',`/loyalty/rewards/${reward.id}/redeem`,{},key).expect(201)).body.data;
+    assert.equal((await customer(users[0],'post',`/loyalty/rewards/${reward.id}/redeem`,{},key).expect(201)).body.data.id,redemption.id);
+    await prisma.booking.update({where:{id:booking.id},data:{paymentStatus:'REFUNDED'}});await loyalty.syncBookingLoyalty(booking.id);await loyalty.syncBookingLoyalty(booking.id);
+    const s=(await customer(users[0],'get','/loyalty/me').expect(200)).body.data;assert.equal(s.availablePoints,-100);assert.equal(s.debtPoints,100);
+    const rows=(await customer(users[0],'get','/loyalty/me/transactions').expect(200)).body.data;assert.equal(rows.filter(r=>r.kind==='EARNED').length,1);assert.equal(rows.filter(r=>r.kind==='REVERSED').length,1);
+    await assert.rejects(()=>prisma.loyaltyLedger.update({where:{id:rows[0].id},data:{points:99999}}),/append-only/);
+  });
+  test('reward stock and point spending cannot be duplicated concurrently; card replacement invalidates old code',async()=>{
+    for(const u of users.slice(1,3))await staff('post',`/loyalty/accounts/${u.id}/adjust`,{points:300,reason:'Test credit for redemption concurrency'}).set('X-Idempotency-Key',randomUUID()).expect(200);
+    const reward=(await staff('post','/loyalty/rewards',{title:'Last test reward',description:'Only one remaining',type:'MERCHANDISE',pointsCost:200,valueFils:2000,stock:1,perMemberLimit:1,validityDays:30,terms:'Test only',isActive:true}).expect(201)).body.data;
+    const responses=await Promise.all(users.slice(1,3).map(u=>customer(u,'post',`/loyalty/rewards/${reward.id}/redeem`,{},randomUUID())));assert.deepEqual(responses.map(r=>r.status).sort(),[201,409]);
+    assert.equal((await prisma.loyaltyReward.findUnique({where:{id:reward.id}})).stock,0);
+    const prior=(await customer(users[1],'get','/loyalty/me/card').expect(200)).body.data;
+    await staff('post',`/loyalty/accounts/${users[1].id}/card`,{action:'REPLACE_CARD',reason:'Old physical card was lost'}).expect(200);
+    await staff('post','/loyalty/cards/lookup',{code:prior.qrPayload}).expect(404);
+    const replaced=(await customer(users[1],'get','/loyalty/me/card').expect(200)).body.data;assert.notEqual(replaced.cardNumber,prior.cardNumber);assert.equal(replaced.availablePoints,prior.availablePoints);
+  });
+  test('simultaneous booking and match scheduling have only one winner',async()=>{
+    const{event,category}=await eventAndCategory('KNOCKOUT',{capacity:2});await addTeam(category,18);await addTeam(category,19);await publishDraw(event);
+    const match=(await detail(event.id)).categories[0].matches[0],start=new Date(future.getTime()+6*3600000),end=new Date(start.getTime()+3600000);
+    const book=prisma.booking.create({data:{id:`BK-RACE-${randomUUID()}`,clubId:club.id,courtId:courts[2].id,userId:users[35].id,startTime:start,endTime:end,durationMinutes:60,totalAmount:12,totalMinor:1200n,currencyCode:'BHD'}}).then(()=>true,err=>{assert.match(err.message,/GROWTH_SCHEDULE_CONFLICT/);return false;});
+    const schedule=staff('post',`/tournaments/matches/${match.id}/schedule`,{version:match.version,courtId:courts[2].id,startsAt:start.toISOString(),durationMinutes:60}).then(r=>{assert.ok([200,409].includes(r.status));return r.status===200;});
+    const results=await Promise.all([book,schedule]);assert.equal(results.filter(Boolean).length,1);
+  });
+  test('delayed earning uses the rule version at activity time; expiry and spending stay consistent',async()=>{
+    const u=users[3],completedAt=new Date();
+    const b=await prisma.booking.create({data:{id:`BK-VERSION-${randomUUID()}`,clubId:club.id,courtId:courts[1].id,userId:u.id,startTime:new Date(Date.now()-6*3600000),endTime:new Date(Date.now()-5*3600000),durationMinutes:60,totalAmount:12,totalMinor:1200n,currencyCode:'BHD',status:'COMPLETED',paymentStatus:'CONFIRMED',completedAt}});
+    await new Promise(resolve=>setTimeout(resolve,10));
+    const p=(await staff('get','/loyalty/program').expect(200)).body.data;
+    await staff('put','/loyalty/program',{...p,rules:{...p.rules,pointsPerBhd:20}}).expect(200);
+    await loyalty.syncBookingLoyalty(b.id);
+    assert.equal((await customer(u,'get','/loyalty/me').expect(200)).body.data.availablePoints,120);
+    const oldLot=await prisma.loyaltyLot.findFirst({where:{account:{userId:u.id}}});
+    await prisma.loyaltyLot.update({where:{id:oldLot.id},data:{expiresAt:new Date(Date.now()-1000)}});
+    assert.equal((await customer(u,'get','/loyalty/me').expect(200)).body.data.availablePoints,0);
+    await staff('post','/loyalty/reconcile',{}).expect(200);await staff('post','/loyalty/reconcile',{}).expect(200);
+    const rows=(await customer(u,'get','/loyalty/me/transactions').expect(200)).body.data;assert.equal(rows.filter(r=>r.kind==='EXPIRED').length,1);
+    await staff('post',`/loyalty/accounts/${u.id}/adjust`,{points:300,reason:'Concurrency test setup credit'}).set('X-Idempotency-Key',randomUUID()).expect(200);
+    const reward=(await staff('post','/loyalty/rewards',{title:'Points concurrency reward',description:'Test',type:'MERCHANDISE',pointsCost:200,valueFils:2000,stock:2,perMemberLimit:2,validityDays:30,terms:'Test',isActive:true}).expect(201)).body.data;
+    const results=await Promise.all([customer(u,'post',`/loyalty/rewards/${reward.id}/redeem`,{},randomUUID()),customer(u,'post',`/loyalty/rewards/${reward.id}/redeem`,{},randomUUID())]);assert.deepEqual(results.map(r=>r.status).sort(),[201,409]);
+  });
+  test('signup, birthday and qualified referral campaigns award once and reverse only qualifying referral awards',async()=>{
+    for(const[type,bonus]of [['SIGNUP',100],['BIRTHDAY',50],['REFERRAL',80]])await staff('post','/loyalty/campaigns',{name:`Test ${type}`,type,bonusPoints:bonus,multiplierBps:10000,startsAt:new Date(Date.now()-86400000).toISOString(),endsAt:new Date(Date.now()+86400000).toISOString(),isActive:true}).expect(201);
+    const ref=(await customer(users[1],'get','/loyalty/me/referrals').expect(200)).body.data.code;
+    const mmdd=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Bahrain',month:'2-digit',day:'2-digit'}).format(new Date()).replace('/','-');
+    const u=users[4];const enrollment={acceptedTerms:true,birthday:mmdd,referralCode:ref};
+    await customer(u,'post','/loyalty/enroll',enrollment).expect(201);await customer(u,'post','/loyalty/enroll',enrollment).expect(201);
+    assert.equal((await customer(u,'get','/loyalty/me').expect(200)).body.data.availablePoints,100);
+    const b=await prisma.booking.create({data:{id:`BK-REFERRAL-${randomUUID()}`,clubId:club.id,courtId:courts[1].id,userId:u.id,startTime:new Date(Date.now()-9*3600000),endTime:new Date(Date.now()-8*3600000),durationMinutes:60,totalAmount:12,totalMinor:1200n,currencyCode:'BHD',status:'COMPLETED',paymentStatus:'CONFIRMED',completedAt:new Date(Date.now()+10)}});
+    await loyalty.syncBookingLoyalty(b.id);await loyalty.syncBookingLoyalty(b.id);
+    await staff('post','/loyalty/reconcile',{}).expect(200);await staff('post','/loyalty/reconcile',{}).expect(200);
+    const rows=(await customer(u,'get','/loyalty/me/transactions').expect(200)).body.data;
+    assert.equal(rows.filter(r=>r.reason.startsWith('Welcome bonus')).length,1);assert.equal(rows.filter(r=>r.reason.startsWith('Birthday bonus')).length,1);assert.equal(rows.filter(r=>r.reason.startsWith('Qualified referral')).length,1);
+    await prisma.booking.update({where:{id:b.id},data:{paymentStatus:'REFUNDED'}});await loyalty.syncBookingLoyalty(b.id);
+    assert.equal((await customer(u,'get','/loyalty/me').expect(200)).body.data.availablePoints,150);
+  });
+  test('published tournament awards are idempotent and result reopening compensates every participant',async()=>{
+    for(const[type,bonus]of [['TOURNAMENT_WIN',500],['TOURNAMENT_PARTICIPATION',20]])await staff('post','/loyalty/campaigns',{name:`Test ${type}`,type,bonusPoints:bonus,multiplierBps:10000,startsAt:new Date(Date.now()-86400000).toISOString(),endsAt:new Date(Date.now()+86400000).toISOString(),isActive:true}).expect(201);
+    const{event,category}=await eventAndCategory('KNOCKOUT',{capacity:2});await addTeam(category,0);await addTeam(category,1);await publishDraw(event);const c=await finishMatches(event);
+    const before=await Promise.all(users.slice(0,4).map(async u=>(await customer(u,'get','/loyalty/me').expect(200)).body.data.availablePoints));
+    await staff('post',`/tournaments/categories/${c.id}/actions`,{action:'PUBLISH_WINNERS',version:c.version}).expect(200);
+    const current=(await detail(event.id)).categories[0];await staff('post',`/tournaments/categories/${c.id}/actions`,{action:'PUBLISH_WINNERS',version:current.version}).expect(409);
+    const winning=current.entries.find(e=>e.id===current.placements[0].entryId);
+    for(let i=0;i<4;i++){const value=(await customer(users[i],'get','/loyalty/me').expect(200)).body.data.availablePoints;assert.equal(value-before[i],[winning.captainId,winning.partnerId].includes(users[i].id)?520:20);}
+    const final=current.matches[0];await staff('post',`/tournaments/matches/${final.id}/reopen`,{version:final.version,reason:'Official result correction test'}).expect(200);
+    for(let i=0;i<4;i++)assert.equal((await customer(users[i],'get','/loyalty/me').expect(200)).body.data.availablePoints,before[i]);
+  });
+}

@@ -1,0 +1,51 @@
+# Tournament and loyalty release validation
+
+30 December 2026. Extends the isolated Render admin/API; the original live hosting and database were not accessed or changed.
+
+## Implemented and checked
+
+- New admin sections: Tournaments and Loyalty & Rewards, wired into routing, navigation and administrative page permissions.
+- Persisted events/categories, partner-accepted fixed rosters, registration holds, approval, cash/waiver records, waitlists with explicit offer acceptance, seeding, unpublished/published draws, court scheduling, scores, correction safeguards and winner publication.
+- Knockout, round robin and groups + knockout engines; explicit byes, tiebreak resolution and group-rematch avoidance for qualifiers.
+- Enrollment, real identification QR/card, card replacement/suspension, immutable ledger, expiring earning lots, tier qualification, versioned programme rules, rewards/stock, vouchers, campaign triggers, referral earning, adjustments and compensating reversals.
+- Customer-only routes read/write the same records. Their exact contract and unsupported capabilities are in [GROWTH_API.md](GROWTH_API.md).
+- New append-only migrations in both isolated local and standalone migration histories. Existing user rows/passwords are not seeded/reset by this update.
+
+## Results
+
+| Check | Result |
+| --- | --- |
+| Focused unit/regression suite | 42 passed, 0 failed, 0 skipped |
+| New PostgreSQL HTTP/service integration scenarios | 14 passed, 0 failed, 0 skipped |
+| Existing slot-availability integration tests against the same scratch database and real templates | 3 passed, 0 failed, 0 skipped |
+| `npm run typecheck:growth -w padel-club-admin` | Passed, strict TypeScript |
+| `npm run render:build` | Passed, Prisma generation and Vite admin build |
+| Migration parity / whitespace check | Passed |
+| Existing admin credential hash preservation in integration fixtures | Passed |
+| React runtime isolation | Built admin includes React 18.3.1 and no React 19.2.5 marker; Vite dedupes React/ReactDOM to admin dependencies |
+
+The 42 focused tests include auth/session/CSRF behavior, owner/section permissions, mobile API allowlisting, admin static routing, staging configuration guards, booking-window calculations and eight tournament-engine/permission tests.
+
+PostgreSQL scenarios exercise actual API middleware and database mutations: ownership boundaries, cross-club denial, partner consent, replay/mismatched idempotency keys, simultaneous final team places, pending paid entries, explicit waitlist offers, five-team knockout byes, winner visibility/reopening, odd-team round robin, group qualification, court/player/maintenance conflicts, simultaneous ordinary booking versus match scheduling, real QR output, duplicate earning, refund debt after spending, immutable history, reward-stock races, same-account overspending races, card replacement, activity-time rule versions, single expiry posting, signup/birthday/referral campaigns and reversal of participant/winner awards after reopening results.
+
+Tests used fresh local PostgreSQL 17 scratch clusters. They did not use Render's database or any real production data. The focused regression command intentionally excludes database-dependent tests; the three slot tests were run with a seeded scratch database rather than reported as skipped when no fixtures exist.
+
+## Limits
+
+- Full admin-project typecheck still reports pre-existing issues in unrelated mappers, mock records and older pages. New growth files and their imported components pass the strict scoped configuration. The production build passes. No unrelated type errors were hidden with compiler suppression.
+- Browser rendering, mobile-device operation, production load, Render cold starts and the customer's original database were not tested. The local browser could not launch under this execution environment's Unix socket restriction. No visual/device test pass is claimed.
+- Vite retains the existing large-bundle warning. This is not a failed build.
+- External Tap settlement, automatic points discounts at checkout, native push, wallet passes/NFC and the extended options listed in GROWTH_API.md are not implemented. Do not present a complete payment or app-store integration.
+- The existing Lovable tournament/points database has not been migrated or erased.
+
+## Deploying the review branch to the separate demo
+
+1. Review and merge the pull request into the branch used by the existing Render demo service.
+2. Keep the current build: `npm ci --include=dev && npm run render:build`.
+3. Keep the current start: `npm run render:migrate && npm run render:start`. The added migration is applied before the new service starts.
+4. Keep the separate `padel_club_staging` database and existing staging secrets. On the free instance keep `UPLOAD_ROOT_DIR=/tmp/padel-uploads`. No new loyalty secrets or admin password reset are required.
+5. Open `/admin/tournaments` and `/admin/loyalty`. Existing owners gain these sections through permission decoding; limited staff need explicit section assignment.
+6. Create event/categories and publish registration. Review programme terms/rules before enabling loyalty. Configure rewards/campaigns deliberately; example rates are not automatically activated.
+7. Give Lovable GROWTH_API.md and rebuild its customer app against the implemented routes/capabilities. Confirm actual customer→admin and staff→customer updates after deployment.
+
+The original live site is outside this deployment. Do not run the standalone seed/migration commands against its database.

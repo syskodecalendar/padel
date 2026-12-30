@@ -5,6 +5,7 @@ function apiHeaders(extra?: HeadersInit): HeadersInit {
   return { "content-type": "application/json", ...(extra ?? {}), "X-Auth-Portal": AUTH_PORTAL };
 }
 export const getFileContentUrl = (fileId: string) => `${API_BASE}/files/${encodeURIComponent(fileId)}/content`;
+export const growthCardImageUrl = (userId: string) => new URL(`${API_BASE}/admin/v1/loyalty/accounts/${encodeURIComponent(userId)}/card.svg`, window.location.origin).href;
 
 class ApiError extends Error {
   status: number;
@@ -56,6 +57,15 @@ async function request(path: string, options: RequestInit = {}) {
     throw new ApiError(message, response.status);
   }
   return readResponseBody(response);
+}
+
+/** Real persisted growth APIs; responses keep their documented {data,meta} shape. */
+export async function growthRequest<T>(path: string, method = 'GET', body?: unknown, key?: string): Promise<T> {
+  return await request(`/admin/v1${path}`, {
+    method,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    ...(key ? { headers: { 'X-Idempotency-Key': key } } : {}),
+  }) as T;
 }
 
 export const adminAuthApi = {

@@ -9,6 +9,8 @@
     "system": "System"
   },
   "items": {
+    "tournaments": "Tournaments",
+    "loyalty": "Loyalty & Rewards",
     "dashboard": "Dashboard",
     "courts": "Courts",
     "schedule": "Schedule",

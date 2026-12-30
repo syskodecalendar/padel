@@ -1,4 +1,6 @@
 const CANONICAL_KEYS = new Set([
+  "tournaments",
+  "loyalty",
   "dashboard",
   "courts",
   "schedule",
@@ -16,6 +18,8 @@ const CANONICAL_KEYS = new Set([
 ]);
 
 const LABEL_TO_KEY = {
+  Tournaments: "tournaments",
+  "Loyalty & Rewards": "loyalty",
   Dashboard: "dashboard",
   Courts: "courts",
   Schedule: "schedule",
@@ -92,6 +96,9 @@ export function decodeAdminPermissions(raw) {
     raw && typeof raw === "object" && typeof raw.roleLabel === "string" && raw.roleLabel.trim()
       ? raw.roleLabel.trim()
       : "Admin";
+  if (roleLabel.toLowerCase() === "owner") {
+    for (const key of ["tournaments", "loyalty"]) if (!pages.includes(key)) pages.push(key);
+  }
   return { pages, roleLabel, scopes };
 }
 

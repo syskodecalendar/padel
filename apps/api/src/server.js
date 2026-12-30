@@ -2,6 +2,13 @@ import app from "./app.js";
 
 const port = Number(process.env.PORT ?? 4000);
 
+if (process.env.LOCAL_ISOLATED === "true") {
+  const { startGrowthWorker } = await import("./services/growth/worker.js");
+  const stop = startGrowthWorker();
+  process.once("SIGTERM", stop);
+  process.once("SIGINT", stop);
+}
+
 process.on("unhandledRejection", (reason) => {
   console.error("[api] Unhandled promise rejection (process kept alive):", reason);
 });

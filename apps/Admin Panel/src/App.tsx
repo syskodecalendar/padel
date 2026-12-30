@@ -29,6 +29,8 @@ import { OffersPage } from './pages/offers/OffersPage';
 import { AboutFacilitiesPage } from './pages/website/AboutFacilitiesPage';
 import { CatchAllRoute } from './components/routing/CatchAllRoute';
 import { ReportScopeRoute } from './components/routing/ReportScopeRoute';
+import { TournamentsPage } from './pages/growth/TournamentsPage';
+import { LoyaltyPage } from './pages/growth/LoyaltyPage';
 
 function App() {
   return (
@@ -51,6 +53,9 @@ function App() {
       <Route path="/payments" element={<ProtectedRoute><PaymentsPage /></ProtectedRoute>} />
       <Route path="/equipment" element={<ProtectedRoute><EquipmentPage /></ProtectedRoute>} />
       <Route path="/members" element={<ProtectedRoute><MembersPage /></ProtectedRoute>} />
+      <Route path="/tournaments" element={<ProtectedRoute><TournamentsPage /></ProtectedRoute>} />
+      <Route path="/tournaments/:id" element={<ProtectedRoute><TournamentsPage /></ProtectedRoute>} />
+      <Route path="/loyalty" element={<ProtectedRoute><LoyaltyPage /></ProtectedRoute>} />
       <Route path="/admin-management" element={<ProtectedRoute><AdminManagementPage /></ProtectedRoute>} />
       <Route path="/reports" element={<ProtectedRoute><ReportsHubPage /></ProtectedRoute>} />
       <Route path="/reports/bookings" element={<ProtectedRoute><BookingsReportPage /></ProtectedRoute>} />
