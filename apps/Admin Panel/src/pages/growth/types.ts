@@ -51,3 +51,11 @@ export interface Campaign {id: string;name: string;type: string;bonusPoints: num
 export interface Redemption {id: string;code: string;pointsCost: number;status: string;expiresAt: string;createdAt: string;rewardSnapshot: {title: string;type: string;valueFils: number;terms: string};account: {userId: string;cardNumber: string}}
 export interface AuditRow {id: string;createdAt: string;action: string;entityType: string;entityId: string;userId: string | null;payload: unknown}
 export interface LoyaltyReport {accounts: number;activeRewards: number;outstandingPoints: number;recoverablePoints: number;ledger: {kind: string;_sum: {points: number};_count: number}[];redemptions: {status: string;_count: number}[]}
+export interface Feedback {
+  id: string; type: 'BOOKING' | 'TOURNAMENT' | 'GENERAL'; rating: number | null; message: string;
+  status: string; adminNote: string; version: number; createdAt: string;
+  user: { id: string; fullName: string; email: string };
+  booking: { id: string; startTime: string; court: { id: string; name: string } } | null;
+  event: { id: string; title: string; startsAt: string } | null;
+}
+export interface FeedbackSummary { open: number; total: number; byType: { type: Feedback['type']; count: number; averageRating: number | null }[] }

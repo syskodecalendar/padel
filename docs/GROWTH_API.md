@@ -97,11 +97,23 @@ Rewards specify `pointsCost`, `type`, `valueFils`, stock, per-member limit, vali
 
 Campaigns support multipliers, signup, birthday, qualified referral, tournament participation and winner bonuses. The highest eligible campaign of each type is used. Signup is once/account, birthday once/year, referral once/qualifying referred account, event awards once/publication version. Reopening published results posts award reversals. Bonuses do not qualify for tiers. Tier multipliers and effective programme rule versions apply to booking earning; redemption does not reduce qualification.
 
+## Customer feedback
+
+`POST /feedback` (Bearer token) accepts one of these exact bodies. Ratings are whole numbers from 1 to 5; messages are limited to 2,000 characters.
+
+- Booking and court: `{"type":"BOOKING","bookingId":"...","rating":5,"message":"optional"}`. Own booking only, after its end time, once per booking.
+- Tournament: `{"type":"TOURNAMENT","eventId":"...","rating":4,"message":"optional"}`. Confirmed players only, after the event ends, once per event.
+- General: `{"type":"GENERAL","message":"required, 3+ characters","rating":5}`. Rating is optional; at most 10 per customer in 24 hours.
+
+`GET /me/feedback` lists the customer's own submissions (paginated). `/capabilities` returns `feedback:true`. Expected errors: `BOOKING_NOT_FOUND`, `EVENT_NOT_FOUND`, `FEEDBACK_NOT_READY`, `FEEDBACK_NOT_ALLOWED`, `FEEDBACK_EXISTS`, `FEEDBACK_LIMIT`.
+
+Staff review it at `/admin/feedback` with the `feedback` page permission. Staff notes and handling status are never returned to customers. The **Push prototype** button on the admin Notifications page is a visual preview only and sends nothing.
+
 ## Admin workflow
 
 1. **Tournaments:** create event → add categories → publish registration → accept/approve teams → record received cash/waiver if applicable → seed → generate unpublished draw → review → publish → schedule → approve results → publish winners. Resolve table ties before qualifiers/placements. Use entry exports, chart printing and audit history.
 2. **Loyalty:** review rules/terms → enable → enroll customers with consent → create rewards/campaigns → inspect shared account/card/history → fulfill vouchers or record justified adjustments. The worker reconciles booking transitions and expiry after restarts; the Reconcile button supports manual catch-up.
-3. **Admin access:** owners/legacy full admins can access both modules. Other staff need the new `tournaments` and/or `loyalty` page permission. Section access includes its actions; there are not yet separate cashier/scorer/adjustment approval subroles. Existing owner permissions are interpreted to include the new sections without reseeding or changing their password.
+3. **Admin access:** Owner, Super Admin and legacy full admins always have Tournaments, Loyalty and Feedback. Other staff need the `tournaments`, `loyalty` or `feedback` page permission. Section access includes its actions; there are not yet separate cashier/scorer/adjustment approval subroles. Existing owner permissions are interpreted to include the new sections without reseeding or changing their password.
 
 The UI calls `/api/admin/v1/tournaments` for events, categories, entries and matches and `/api/admin/v1/loyalty` for programme, accounts, cards, rewards, campaigns, redemptions, reports and audits. Inputs are validated, changes audited and version conflicts rejected. Review the route source for exact staff mutation bodies; customers never call this namespace.
 

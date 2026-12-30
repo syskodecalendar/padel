@@ -50,7 +50,10 @@ export const PRIMARY_ADMIN = {
       "reports",
       "notifications",
       "settings",
-      "website_content"
+      "website_content",
+      "tournaments",
+      "loyalty",
+      "feedback"
     ],
     roleLabel: "Super Admin"
   }

@@ -5,10 +5,13 @@ import { prisma } from "../db.js";
 import { clubFor, check, requireGrowth, idempotencyKey, pageArgs, pageResult } from "../services/growth/common.js";
 import * as t from "../services/growth/tournamentService.js";
 import * as l from "../services/growth/loyaltyService.js";
+import * as f from "../services/growth/feedbackService.js";
 
 const router=createRouter();router.use(requireGrowth);
 const ownEntry=e=>{const keys=['id','categoryId','captainId','partnerId','teamName','roster','partnerStatus','approvalStatus','paymentStatus','status','amountFils','paymentMethod','paymentReference','holdExpiresAt','seed','checkedInAt','termsAcceptedAt','partnerAcceptedAt','createdAt','updatedAt','category'];const safe=Object.fromEntries(keys.filter(k=>e[k]!==undefined).map(k=>[k,e[k]]));if(['HELD','OFFERED'].includes(safe.status)&&safe.holdExpiresAt&&new Date(safe.holdExpiresAt)<=new Date())safe.status='EXPIRED';return safe;};
-router.get('/capabilities',(_req,res)=>res.json({data:{contractVersion:1,tournaments:true,loyalty:true,tournamentPayments:['STAFF_CASH','STAFF_WAIVER','FREE'],tapSettlement:false,rewardFulfillment:'CLUB_DESK',loyaltyCheckoutDiscount:false,push:false}}));
+router.get('/capabilities',(_req,res)=>res.json({data:{contractVersion:1,tournaments:true,loyalty:true,tournamentPayments:['STAFF_CASH','STAFF_WAIVER','FREE'],tapSettlement:false,rewardFulfillment:'CLUB_DESK',loyaltyCheckoutDiscount:false,push:false,feedback:true}}));
+router.post('/feedback',requireAuth,async(req,res)=>res.status(201).json({data:f.publicFeedback(await f.submitFeedback(await clubFor(req),req.user,req.body))}));
+router.get('/me/feedback',requireAuth,async(req,res)=>res.json(await f.myFeedback(await clubFor(req),req.user,req.query)));
 router.get('/tournaments',async(req,res)=>{
   const where={clubId:await clubFor(req),status:{in:['PUBLISHED','ARCHIVED']}};
   const rows=await prisma.tournamentEvent.findMany({where,orderBy:[{startsAt:'desc'},{id:'desc'}],...pageArgs(req.query),include:{categories:{select:{id:true,name:true,format:true,status:true,capacity:true,entryFeeFils:true,winnersPublishedAt:true}}}});res.json(pageResult(rows,req.query));

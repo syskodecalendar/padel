@@ -31,6 +31,7 @@ import { CatchAllRoute } from './components/routing/CatchAllRoute';
 import { ReportScopeRoute } from './components/routing/ReportScopeRoute';
 import { TournamentsPage } from './pages/growth/TournamentsPage';
 import { LoyaltyPage } from './pages/growth/LoyaltyPage';
+import { FeedbackPage } from './pages/growth/FeedbackPage';
 
 function App() {
   return (
@@ -56,6 +57,7 @@ function App() {
       <Route path="/tournaments" element={<ProtectedRoute><TournamentsPage /></ProtectedRoute>} />
       <Route path="/tournaments/:id" element={<ProtectedRoute><TournamentsPage /></ProtectedRoute>} />
       <Route path="/loyalty" element={<ProtectedRoute><LoyaltyPage /></ProtectedRoute>} />
+      <Route path="/feedback" element={<ProtectedRoute><FeedbackPage /></ProtectedRoute>} />
       <Route path="/admin-management" element={<ProtectedRoute><AdminManagementPage /></ProtectedRoute>} />
       <Route path="/reports" element={<ProtectedRoute><ReportsHubPage /></ProtectedRoute>} />
       <Route path="/reports/bookings" element={<ProtectedRoute><BookingsReportPage /></ProtectedRoute>} />

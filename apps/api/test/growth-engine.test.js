@@ -41,6 +41,10 @@ test('unresolved statistical ties need explicit official order',()=>{
   const e=entries(2);assert.ok(standings(e,[]).every(r=>r.unresolvedTie));
   const ordered=standings(e,[],[e[1].id,e[0].id]);assert.equal(ordered[0].entryId,e[1].id);assert.ok(ordered.every(r=>!r.unresolvedTie));
 });
+test('saved Super Admin and Owner accounts gain every growth section; Admin does not',()=>{
+  for(const roleLabel of ['Super Admin','Owner'])for(const key of ['tournaments','loyalty','feedback'])assert.ok(decodeAdminPermissions({pages:['dashboard'],roleLabel}).pages.includes(key),`${roleLabel} ${key}`);
+  assert.deepEqual(decodeAdminPermissions({pages:['dashboard'],roleLabel:'Admin'}).pages,['dashboard']);
+});
 test('growth permissions are explicit; existing owner gains new sections without reseeding',()=>{
   assert.deepEqual(decodeAdminPermissions({pages:['tournaments','loyalty'],roleLabel:'Staff'}).pages,['tournaments','loyalty']);
   const owner=decodeAdminPermissions({pages:['dashboard'],roleLabel:'Owner'});assert.ok(owner.pages.includes('tournaments'));assert.ok(owner.pages.includes('loyalty'));
