@@ -5,6 +5,7 @@ import { checkCategoryLevels, levelSchema } from '../src/services/growth/playerL
 import { rewardSchema, courtRewardInput, courtVoucherPurchaseInput, courtVoucherBookingInput } from '../src/services/growth/loyaltyService.js';
 import { categorySchema } from '../src/services/growth/tournamentService.js';
 import { prizeRecipients } from '../src/services/growth/tournamentPrizes.js';
+import { assertDemoTarget, buildDemoBookings } from '../prisma/seed-demo-system.js';
 import { decodeAdminPermissions } from '../src/utils/adminPermissionCodec.js';
 
 const entries=n=>Array.from({length:n},(_,i)=>({id:`team-${i+1}`,teamName:`Team ${i+1}`}));
@@ -121,4 +122,19 @@ test('court vouchers separate purchase price acceptance from later slot selectio
   assert.ok(courtVoucherBookingInput.safeParse(booking).success);
   assert.equal(courtVoucherBookingInput.safeParse({...booking,acceptedPointsCost:300}).success,false,'A prepaid voucher cannot charge points again');
   assert.equal(courtVoucherBookingInput.safeParse({...booking,acceptedTerms:false}).success,false);
+});
+
+test('full demo population refuses production database targets even when test flags are present',()=>{
+  assert.doesNotThrow(()=>assertDemoTarget({NODE_ENV:'test',DATABASE_URL:'postgresql://test@127.0.0.1/padel_club_local'}));
+  assert.doesNotThrow(()=>assertDemoTarget({APP_PROFILE:'render-staging',DATABASE_URL:'postgresql://test@demo-db/padel_club_staging'}));
+  for(const env of [{NODE_ENV:'test',DATABASE_URL:'postgresql://test@production-db/padel_club_local'},{LOCAL_ISOLATED:'true',DATABASE_URL:'postgresql://test@127.0.0.1/production'},{APP_PROFILE:'render-staging',DATABASE_URL:'postgresql://test@production-db/production'},{DATABASE_URL:'invalid'}])assert.throws(()=>assertDemoTarget(env));
+});
+test('demo booking planner uses real templates and prices, avoids existing slots and players, and does not mutate courts',()=>{
+  const court={id:'court',pricingMode:'HOURLY_LEGACY',basePriceMinor:1300n,currencyCode:'BHD',slotTemplates:Array.from({length:7},(_,dayOfWeek)=>({id:`s${dayOfWeek}`,dayOfWeek,startLocalTime:'10:00',endLocalTime:'20:00',isActive:true}))};
+  const original=structuredClone(court),players=Array.from({length:24},(_,i)=>({id:`player${i}`})),now=new Date('2026-12-31T09:00:00Z');
+  const existing=[{courtId:'court',userId:'someone',startTime:new Date('2026-12-31T10:00:00Z'),endTime:new Date('2026-12-31T11:00:00Z'),status:'CONFIRMED'}];
+  const rows=buildDemoBookings({clubId:'club',players,courts:[court],existing,now});
+  assert.equal(rows.length,40);assert.deepEqual(court,original);assert.ok(rows.some(r=>r.status==='COMPLETED'));assert.ok(rows.some(r=>r.startTime>now));assert.ok(rows.every(r=>r.subtotalMinor===1300n&&r.totalMinor===r.subtotalMinor-r.discountMinor));
+  assert.ok(!rows.some(r=>r.startTime<existing[0].endTime&&r.endTime>existing[0].startTime));
+  assert.equal(buildDemoBookings({clubId:'club',players,courts:[{...court,slotTemplates:[]}],now}).length,0);
 });

@@ -10,6 +10,10 @@ import * as levels from "../services/growth/playerLevels.js";
 import * as f from "../services/growth/feedbackService.js";
 
 const router=createRouter();router.use(requireGrowth);
+const demo=createRouter();demo.use(requireGrowthPage('dashboard'));demo.use((req,_res,next)=>{check(req.growthOwner,'OWNER_REQUIRED','Only the owner or Super Admin can populate demo data',403);next();});
+demo.get('/status',async(req,res)=>{const {demoSystemStatus}=await import('../../prisma/seed-demo-system.js');res.json({data:await demoSystemStatus(await clubFor(req))});});
+demo.post('/populate',async(req,res)=>{z.object({confirm:z.literal('POPULATE DEMO')}).strict().parse(req.body);const {populateDemoSystem}=await import('../../prisma/seed-demo-system.js');res.json({data:await populateDemoSystem(await clubFor(req),req.user)});});
+router.use('/demo',demo);
 const tournaments=createRouter();tournaments.use(requireGrowthPage('tournaments'));
 const loyalty=createRouter();loyalty.use(requireGrowthPage('loyalty'));
 const feedback=createRouter();feedback.use(requireGrowthPage('feedback'));
