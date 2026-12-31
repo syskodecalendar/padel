@@ -151,7 +151,7 @@ New prizes can be added after winners are published. Refresh the category prize 
 The two clearly labelled fictional examples "Demo: Start Now Doubles" and "Demo: Finished Championship" should appear through the ordinary tournament API once admin prepares them. Never hard-code their players, winners or fixtures.
 
 LOYALTY REWARDS
-GET /loyalty/rewards now returns courtBookingEnabled, courtMinutes and courtIds on each reward. For ordinary vouchers, keep the existing redemption flow. For a reward with courtBookingEnabled:true, replace the simple Redeem button with "Choose court & time".
+GET /loyalty/rewards now returns courtBookingEnabled, courtMinutes and courtIds on each reward. For ordinary vouchers, keep the existing redemption flow. For a reward with courtBookingEnabled:true, offer "Book now with points" and "Get voucher for later". The latter requires the prepaid-voucher contract in LOVABLE_MOBILE_REDESIGN_AND_VOUCHERS.md.
 Show its exact points price, duration, stock, per-member limit, availability dates and terms. An empty courtIds list means all active courts; otherwise show only the named eligible courts. Court-time prices are set by admin. Do not calculate them from BHD or the generic loyalty reference exchange rate.
 
 CHOOSE AN AVAILABLE SLOT
@@ -173,3 +173,8 @@ Display BOOKED court redemptions as actual court bookings, with the booking refe
 For cancellations/time changes, follow the existing "contact the club" policy. Staff cancellation releases the slot and returns points exactly once; refresh the balance/status. Do not allow the ordinary reschedule or payment-intent flow for points bookings, and do not mark a BOOKED redemption expired solely because a voucher timer passed.
 Keep existing non-bookable court vouchers and other gift rewards working through their current club-fulfilment flow. No Tap changes are required for this points-booking journey. Check capabilities.courtTimeBooking and rebuild the APK after implementing.
 ```
+
+
+Follow-up: customer app redesign and My rewards vouchers
+
+Use [LOVABLE_MOBILE_REDESIGN_AND_VOUCHERS.md](LOVABLE_MOBILE_REDESIGN_AND_VOUCHERS.md) as the latest customer-facing design and prepaid-voucher integration brief. It covers the uploaded APK v1.2.0, Home/Book/Tournaments/Rewards/Profile layouts, existing `/api/public/club/...` adapters, new purchase/use endpoints, single points charging, owned voucher eligibility, actual court availability and the APK acceptance checks. Require `capabilities.courtVoucherBooking:true` before enabling purchase-now/use-later. Existing immediate points booking remains available.

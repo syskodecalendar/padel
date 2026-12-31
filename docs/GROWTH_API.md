@@ -97,7 +97,7 @@ Render the exact `qrPayload` returned by the card endpoint as a QR code. It is a
 
 Summary balances: `availablePoints`, `debtPoints`, `pendingPoints`, `reservedPoints`, `expiringPoints`, `expiryWindowDays`, `lifetimeEarned`, `qualifyingPoints`, `tier`, `nextTier`. Current catalog redemptions consume points at issue, so pending/reserved are zero; no checkout reservation feature is advertised. Display negative/recoverable balances after refunded earning that has already been spent. Do not allow redemption until the server permits it.
 
-Rewards specify `pointsCost`, `type`, `valueFils`, stock, per-member limit, validity, availability dates and terms. Redeem with an empty JSON body and a unique idempotency key. Response includes voucher `id`, `code`, `expiresAt`, `status` and a snapshot of the reward's title/terms/value. It is account-bound. Staff fulfill it at the club. A court-time reward does not bypass court booking availability, automatically change an invoice, or discount a Tap charge.
+Rewards specify `pointsCost`, `type`, `valueFils`, stock, per-member limit, validity, availability dates and terms. For desk-only rewards, redeem with an empty JSON body and a unique idempotency key. Response includes voucher `id`, `code`, `expiresAt`, `status` and a snapshot of the reward's title/terms/value. It is account-bound. Staff fulfill desk-only rewards at the club. Desk-only rewards do not change an invoice or discount a Tap charge. Bookable court-time rewards support the direct and prepaid-voucher journeys described below; both validate actual court availability.
 
 Campaigns support multipliers, signup, birthday, qualified referral, tournament participation and winner bonuses. The highest eligible campaign of each type is used. Signup is once/account, birthday once/year, referral once/qualifying referred account, event awards once/publication version. Reopening published results posts award reversals. Bonuses do not qualify for tiers. Tier multipliers and effective programme rule versions apply to booking earning; redemption does not reduce qualification.
 
@@ -260,8 +260,30 @@ Customer flow:
 
 Availability, complete duration coverage, rate-band restrictions, court scope, active account/card, balance, stock, member limit, booking-open policy, lead time, guest checks and active booking limits are validated server-side. Cost acceptance and reward version prevent stale prices. A race or validation failure rolls back both the reservation and points debit. Retries with the same key/body return the same booking; a changed body/key conflict is rejected.
 
-These bookings have zero BHD due and a ledger-funded redemption; they do not initiate Tap, charge a card, allow add-ons or produce additional booking/referral earning. Do not call ordinary reward `/redeem` for a bookable court-time reward: it returns REWARD_BOOKING_REQUIRED. Do not route its points price through an online payment gateway.
+These bookings have zero BHD due and a ledger-funded redemption; they do not initiate Tap, charge a card, allow add-ons or produce additional booking/referral earning. Use the direct `/book-court` endpoint for immediate slot selection. To buy an unused voucher first, use `/redeem` with explicit price/version/terms acceptance as documented below. Do not route its points price through an online payment gateway.
 
 Cancellations follow the existing club-managed booking policy. Staff can cancel through the booking screen or the loyalty redemption action; booking release, returned points and restored reward stock are committed once, with audit/notification records. A completed booking cannot be refunded as unused court time. Ordinary patch/reschedule/delete/payment-intent routes cannot silently change, delete or recharge a points booking. Contact the club to cancel, then choose a new available slot when a different time is needed.
 
 `GET /capabilities` adds `courtTimeBooking:true`. Existing `tapSettlement:false`, `loyaltyCheckoutDiscount:false` (general checkout discounts) and `push:false` remain unchanged. Shared in-app notifications are created for the customer/admin booking journey.
+
+
+### Purchase a court-time voucher and book later — 31 December 2026
+
+`GET /capabilities` adds `courtVoucherBooking:true`. Immediate points booking remains supported. No Tap changes are needed.
+
+1. Select a published COURT_TIME reward with `courtBookingEnabled:true`.
+2. `POST /loyalty/rewards/{rewardId}/redeem`, customer Bearer token and unique `X-Idempotency-Key`, body `{rewardVersion,acceptedPointsCost,acceptedTerms:true}`. The existing ordinary desk-reward route still accepts an empty body. For bookable court rewards, missing acceptance returns 400; a stale version/price returns 409.
+3. Purchase deducts points/stock once and returns an **ISSUED** redemption. Its snapshot fixes `courtBookingEnabled:true`, `courtMinutes`, `courtIds`, `validityDays`, title, terms and value. Its original `expiresAt` is retained. No court is reserved yet. An exact purchase retry returns the same redemption, including after it is later booked or cancelled.
+4. `GET /loyalty/me/redemptions` powers **My rewards**. Use an owned, ISSUED, unexpired redemption with a valid bookable court snapshot. Old desk vouchers lack this entitlement and continue through club fulfilment; no automatic conversion or guessed duration is performed.
+5. Use ordinary booking window-options with the purchased duration and eligible courts. A session must end before the purchased voucher expiry. Preserve exact returned ISO timestamps.
+6. `POST /loyalty/me/redemptions/{redemptionId}/book-court`, Bearer token and a **new** unique `X-Idempotency-Key`, body `{courtId,startTime:<ISO>,acceptedTerms:true}`. No points price appears in this request; there is no second deduction or stock decrement. Returns `{data:redemption}` with `status:BOOKED`, `bookingId`, `usedAt` and snapshot court/time details. The real booking appears in existing customer/admin bookings.
+
+Slot selection and voucher consumption commit in one club transaction. An exact key/body retry returns the same booking/redemption; changing the body, using the key on another voucher in the same account, or trying a used/cancelled voucher with a new key is rejected. A failed availability/policy request leaves the voucher ISSUED. Other customers and clubs cannot use it. Suspended account/card, expiry, current booking policies, active courts and court-scope/duration restrictions remain enforced.
+
+Purchased entitlements use the snapshot, so later catalogue price/duration/court edits, zero stock, unpublished reward or disabled programme do not erase already purchased rights. Programme disablement prevents new purchases; it does not itself revoke valid unused vouchers. Current booking policies and card/account suspension still apply. Regular staff FULFILL cannot silently consume an online court voucher; the customer must select a slot. Staff can cancel it under the club's existing policy.
+
+Cancellation of an unused voucher returns points through the existing audited cancellation action. Cancellation after booking uses the same atomic slot-release/points-return path as direct points bookings, once. Completed sessions cannot be refunded as unused time. A cancelled/refunded voucher remains history; it is not reactivated. Do not use normal booking creation, payment intent or Tap after this endpoint succeeds.
+
+The additive `20261231130000_voucher_court_booking` migration adds separate nullable booking idempotency fields and an account-scoped unique index. Original purchase `requestKey`/`requestHash`, existing bookings, balances and old voucher snapshots are preserved.
+
+Customer redesign and adapter instructions: [LOVABLE_MOBILE_REDESIGN_AND_VOUCHERS.md](LOVABLE_MOBILE_REDESIGN_AND_VOUCHERS.md).

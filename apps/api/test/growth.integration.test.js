@@ -488,4 +488,71 @@ else {
     assert.equal((await staff('post','/tournaments/demo-examples',{}).expect(200)).body.data.created,false,'Durable demo marker survives booking settings edits');
   });
 
+  async function buyCourtVoucher(u,reward,key=randomUUID()){
+    return(await customer(u,'post',`/loyalty/rewards/${reward.id}/redeem`,{rewardVersion:reward.version,acceptedPointsCost:reward.pointsCost,acceptedTerms:true},key).expect(201)).body.data;
+  }
+  const voucherSlot=(courtId,days=30,hour=10)=>({courtId,startTime:rewardStart(days,hour),acceptedTerms:true});
+  test('customers purchase a court voucher once with accepted price and save its immutable entitlement',async()=>{
+    const u=users[11];await preparePoints(u);const before=await pointBalance(u),reward=await directReward({courtIds:[courts[0].id]}),key=randomUUID();
+    const input={rewardVersion:reward.version,acceptedPointsCost:100,acceptedTerms:true};
+    await customer(u,'post',`/loyalty/rewards/${reward.id}/redeem`,{},randomUUID()).expect(400);
+    await customer(u,'post',`/loyalty/rewards/${reward.id}/redeem`,{...input,acceptedPointsCost:1},randomUUID()).expect(409);
+    await customer(u,'post',`/loyalty/rewards/${reward.id}/redeem`,{...input,rewardVersion:99},randomUUID()).expect(409);
+    assert.equal(await pointBalance(u),before);
+    const row=await buyCourtVoucher(u,reward,key),retry=await buyCourtVoucher(u,reward,key);
+    assert.equal(row.id,retry.id);assert.equal(row.status,'ISSUED');assert.equal(row.bookingId,null);assert.equal(row.rewardSnapshot.courtMinutes,60);assert.deepEqual(row.rewardSnapshot.courtIds,[courts[0].id]);assert.equal(row.rewardSnapshot.courtBookingEnabled,true);
+    assert.equal(await pointBalance(u),before-100);assert.equal((await prisma.loyaltyReward.findUnique({where:{id:reward.id}})).stock,9);
+    await customer(u,'post',`/loyalty/rewards/${reward.id}/redeem`,{...input,acceptedPointsCost:200},key).expect(409);
+    await staff('post',`/loyalty/redemptions/${row.id}/actions`,{action:'FULFILL',reason:'Cannot bypass slot selection'}).expect(409);
+    assert.ok((await customer(u,'get','/loyalty/me/redemptions?limit=100').expect(200)).body.data.some(r=>r.id===row.id&&r.status==='ISSUED'));
+  });
+  test('saved court vouchers book without a second points charge and honour purchased terms after catalogue changes',async()=>{
+    const u=users[12];await preparePoints(u);const reward=await directReward({courtIds:[courts[0].id]}),row=await buyCourtVoucher(u,reward),before=await pointBalance(u),key=randomUUID(),body=voucherSlot(courts[0].id,30);
+    await prisma.loyaltyReward.update({where:{id:reward.id},data:{isActive:false,stock:0,pointsCost:9999,courtMinutes:120,courtIds:[courts[1].id]}});
+    const p=(await staff('get','/loyalty/program').expect(200)).body.data;await staff('put','/loyalty/program',{...p,enabled:false}).expect(200);
+    const booked=(await customer(u,'post',`/loyalty/me/redemptions/${row.id}/book-court`,body,key).expect(201)).body.data;
+    const retry=(await customer(u,'post',`/loyalty/me/redemptions/${row.id}/book-court`,body,key).expect(201)).body.data;assert.equal(booked.bookingId,retry.bookingId);assert.equal(booked.status,'BOOKED');assert.equal(booked.requestKey,row.requestKey);assert.equal(booked.pointsCost,100);assert.equal(booked.rewardSnapshot.courtMinutes,60);assert.equal(await pointBalance(u),before);assert.equal((await prisma.loyaltyReward.findUnique({where:{id:reward.id}})).stock,0);
+    const b=await prisma.booking.findUnique({where:{id:booked.bookingId}});assert.equal(b.durationMinutes,60);assert.equal(b.totalMinor,0n);assert.equal(b.courtId,courts[0].id);
+    await request(app).get(`/api/mobile/v1/bookings/${b.id}`).set('Authorization',`Bearer ${tokens.get(u.id)}`).expect(200);
+    await customer(u,'post',`/loyalty/me/redemptions/${row.id}/book-court`,{...body,startTime:rewardStart(30,12)},key).expect(409);
+    await customer(u,'post',`/loyalty/me/redemptions/${row.id}/book-court`,body,randomUUID()).expect(409);
+    const latest=(await staff('get','/loyalty/program').expect(200)).body.data;await staff('put','/loyalty/program',{...latest,enabled:true}).expect(200);
+  });
+  test('simultaneous uses of one voucher create one booking and a slot loser retains an unused voucher',async()=>{
+    const a=users[13],b=users[14];for(const u of [a,b])await preparePoints(u);const reward=await directReward();
+    const first=await buyCourtVoucher(a,reward),body=voucherSlot(courts[1].id,31),key=randomUUID();
+    const retry=await Promise.all([customer(a,'post',`/loyalty/me/redemptions/${first.id}/book-court`,body,key),customer(a,'post',`/loyalty/me/redemptions/${first.id}/book-court`,body,key)]);assert.deepEqual(retry.map(r=>r.status),[201,201]);assert.equal(retry[0].body.data.bookingId,retry[1].body.data.bookingId);
+    const current=await prisma.loyaltyReward.findUnique({where:{id:reward.id}}),second=await buyCourtVoucher(a,current),third=await buyCourtVoucher(b,await prisma.loyaltyReward.findUnique({where:{id:reward.id}}));
+    const balances=await Promise.all([pointBalance(a),pointBalance(b)]),stock=(await prisma.loyaltyReward.findUnique({where:{id:reward.id}})).stock;
+    const race=await Promise.all([customer(a,'post',`/loyalty/me/redemptions/${second.id}/book-court`,voucherSlot(courts[2].id,32),randomUUID()),customer(b,'post',`/loyalty/me/redemptions/${third.id}/book-court`,voucherSlot(courts[2].id,32),randomUUID())]);assert.deepEqual(race.map(r=>r.status).sort(),[201,409]);
+    const loser=race[0].status===409?second:third;assert.equal((await prisma.loyaltyRedemption.findUnique({where:{id:loser.id}})).status,'ISSUED');assert.deepEqual(await Promise.all([pointBalance(a),pointBalance(b)]),balances);assert.equal((await prisma.loyaltyReward.findUnique({where:{id:reward.id}})).stock,stock);
+    const owner=race[0].status===409?a:b,other=owner.id===a.id?b:a,booked=race.find(r=>r.status===201).body.data;
+    await customer(other,'post',`/loyalty/me/redemptions/${loser.id}/book-court`,voucherSlot(courts[0].id,33),randomUUID()).expect(404);
+    await customer(owner,'post',`/loyalty/me/redemptions/${loser.id}/book-court`,voucherSlot(courts[0].id,33),booked.bookingRequestKey).expect(201); // Keys are scoped to the owning account.
+  });
+  test('voucher booking rejects foreign, expired, legacy and suspended entitlements without consuming them',async()=>{
+    const u=users[15];await preparePoints(u);const reward=await directReward({courtIds:[courts[0].id]}),row=await buyCourtVoucher(u,reward),body=voucherSlot(courts[0].id,34),balance=await pointBalance(u);
+    await customer(outsider,'post',`/loyalty/me/redemptions/${row.id}/book-court`,body,randomUUID()).expect(404);
+    await customer(users[16],'post',`/loyalty/me/redemptions/${row.id}/book-court`,body,randomUUID()).expect(404);
+    await customer(u,'post',`/loyalty/me/redemptions/${row.id}/book-court`,{...body,courtId:courts[1].id},randomUUID()).expect(400);
+    await customer(u,'post',`/loyalty/me/redemptions/${row.id}/book-court`,{...body,startTime:rewardStart(100)},randomUUID()).expect(400);
+    await staff('post',`/loyalty/accounts/${u.id}/card`,{action:'SUSPEND_CARD',reason:'Temporary test suspension'}).expect(200);await customer(u,'post',`/loyalty/me/redemptions/${row.id}/book-court`,body,randomUUID()).expect(403);await staff('post',`/loyalty/accounts/${u.id}/card`,{action:'ACTIVATE_CARD',reason:'Test suspension cleared'}).expect(200);
+    await prisma.loyaltyRedemption.update({where:{id:row.id},data:{expiresAt:new Date(Date.now()-1000)}});await customer(u,'post',`/loyalty/me/redemptions/${row.id}/book-court`,body,randomUUID()).expect(409);
+    const legacy=await prisma.loyaltyRedemption.create({data:{accountId:row.accountId,rewardId:reward.id,code:randomUUID(),pointsCost:100,requestKey:randomUUID(),rewardSnapshot:{title:'Old court voucher',type:'COURT_TIME',valueFils:1000,terms:'Club desk fulfilment'},expiresAt:new Date(Date.now()+90*86400000)}});await customer(u,'post',`/loyalty/me/redemptions/${legacy.id}/book-court`,body,randomUUID()).expect(400);
+    assert.equal(await pointBalance(u),balance);assert.equal((await prisma.loyaltyRedemption.findUnique({where:{id:row.id}})).bookingId,null);assert.equal((await prisma.loyaltyReward.findUnique({where:{id:reward.id}})).stock,9);
+  });
+  test('prepaid court voucher cancellation refunds once before or after slot use and forbids later reuse',async()=>{
+    const u=users[17];await preparePoints(u);const before=await pointBalance(u),reward=await directReward(),row=await buyCourtVoucher(u,reward),body=voucherSlot(courts[0].id,35),key=randomUUID();
+    const booked=(await customer(u,'post',`/loyalty/me/redemptions/${row.id}/book-court`,body,key).expect(201)).body.data;
+    for(let i=0;i<2;i++)await staff('post',`/loyalty/redemptions/${row.id}/actions`,{action:'CANCEL',reason:'Club approved customer cancellation'}).expect(200);
+    assert.equal(await pointBalance(u),before);assert.equal((await prisma.booking.findUnique({where:{id:booked.bookingId}})).status,'CANCELLED');assert.equal((await prisma.loyaltyReward.findUnique({where:{id:reward.id}})).stock,10);
+    assert.equal((await customer(u,'post',`/loyalty/me/redemptions/${row.id}/book-court`,body,key).expect(201)).body.data.status,'CANCELLED');await customer(u,'post',`/loyalty/me/redemptions/${row.id}/book-court`,body,randomUUID()).expect(409);
+    const next=await buyCourtVoucher(u,await prisma.loyaltyReward.findUnique({where:{id:reward.id}}));await staff('post',`/loyalty/redemptions/${next.id}/actions`,{action:'CANCEL',reason:'Unused voucher refunded by club'}).expect(200);await customer(u,'post',`/loyalty/me/redemptions/${next.id}/book-court`,body,randomUUID()).expect(409);assert.equal(await pointBalance(u),before);
+  });
+  test('voucher booking obeys booking-open policy and account-scoped idempotency without extra spending',async()=>{
+    const u=users[18];await preparePoints(u);const reward=await directReward(),first=await buyCourtVoucher(u,reward),second=await buyCourtVoucher(u,await prisma.loyaltyReward.findUnique({where:{id:reward.id}})),body=voucherSlot(courts[0].id,36),balance=await pointBalance(u),key=randomUUID();
+    await prisma.clubSettings.update({where:{clubId:club.id},data:{metadata:{bookingsOpen:false}}});await customer(u,'post',`/loyalty/me/redemptions/${first.id}/book-court`,body,key).expect(403);await openRewardBookings();
+    const saved=(await customer(u,'post',`/loyalty/me/redemptions/${first.id}/book-court`,body,key).expect(201)).body.data;await customer(u,'post',`/loyalty/me/redemptions/${second.id}/book-court`,voucherSlot(courts[0].id,37),key).expect(409);
+    assert.equal((await prisma.loyaltyRedemption.findUnique({where:{id:second.id}})).status,'ISSUED');assert.equal(await pointBalance(u),balance);assert.equal(await prisma.loyaltyLedger.count({where:{accountId:first.accountId,kind:'REDEEMED',reference:{in:[first.id,second.id]}}}),2);assert.equal(saved.status,'BOOKED');
+  });
 }

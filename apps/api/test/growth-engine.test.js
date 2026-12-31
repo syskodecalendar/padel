@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { drawPlan, knockoutPlan, qualifierKnockoutPlan, roundRobinPlan, seedPositions, standings, validateScore, teamLevel, DEFAULT_SCORE_RULES } from '../src/services/growth/tournamentEngine.js';
 import { checkCategoryLevels, levelSchema } from '../src/services/growth/playerLevels.js';
-import { rewardSchema, courtRewardInput } from '../src/services/growth/loyaltyService.js';
+import { rewardSchema, courtRewardInput, courtVoucherPurchaseInput, courtVoucherBookingInput } from '../src/services/growth/loyaltyService.js';
 import { categorySchema } from '../src/services/growth/tournamentService.js';
 import { prizeRecipients } from '../src/services/growth/tournamentPrizes.js';
 import { decodeAdminPermissions } from '../src/utils/adminPermissionCodec.js';
@@ -111,4 +111,14 @@ test('direct court rewards require supported durations and explicit acceptance o
   for(const courtMinutes of [60,90,120,150,180])assert.ok(rewardSchema.safeParse({...base,courtMinutes}).success);
   for(const extra of [{courtMinutes:0},{courtMinutes:30},{courtMinutes:240},{courtMinutes:60,type:'MERCHANDISE'}])assert.equal(rewardSchema.safeParse({...base,...extra}).success,false);
   assert.equal(courtRewardInput.safeParse({courtId:'court',startTime:new Date().toISOString(),rewardVersion:1,acceptedPointsCost:100,acceptedTerms:false}).success,false);
+});
+
+test('court vouchers separate purchase price acceptance from later slot selection',()=>{
+  const purchase={rewardVersion:2,acceptedPointsCost:300,acceptedTerms:true};
+  assert.ok(courtVoucherPurchaseInput.safeParse(purchase).success);
+  assert.equal(courtVoucherPurchaseInput.safeParse({...purchase,acceptedTerms:false}).success,false);
+  const booking={courtId:'court',startTime:new Date().toISOString(),acceptedTerms:true};
+  assert.ok(courtVoucherBookingInput.safeParse(booking).success);
+  assert.equal(courtVoucherBookingInput.safeParse({...booking,acceptedPointsCost:300}).success,false,'A prepaid voucher cannot charge points again');
+  assert.equal(courtVoucherBookingInput.safeParse({...booking,acceptedTerms:false}).success,false);
 });
