@@ -85,7 +85,8 @@ Use `.env.render.example` as the checklist. Set these before the first deploymen
 | `BOOTSTRAP_ADMIN_EMAIL` | Your chosen staging admin email |
 | `BOOTSTRAP_ADMIN_PASSWORD` | Your unique password, at least 16 characters |
 | `BOOTSTRAP_ADMIN_NAME` | Your chosen admin display name |
-| `SEED_DEMO_TOURNAMENTS` | Optional. `true` adds 3 demo tournaments, 24 team entries and 16 fictional members once, at startup |
+| `SEED_DEMO_TOURNAMENTS` | Optional. `true` adds the original tournament examples and start-now/finished showcases once |
+| `SEED_DEMO_SYSTEM` | Optional. `true` populates the full fictional client demo at startup: customers, bookings, mock payments, loyalty, vouchers, tournaments and reporting activity. Can also be run by the owner from Dashboard → Demo data. See [DEMO_DATA_POPULATION.md](docs/DEMO_DATA_POPULATION.md). |
 
 Keep these payment flags `false`: `BENEFIT_GATEWAY_ENABLED`, `BENEFIT_PAY_ENABLED`,
 `BENEFIT_ENABLED`, `EAZY_GATEWAY_ENABLED`, and `EAZY_APPLE_PAY_ENABLED`.

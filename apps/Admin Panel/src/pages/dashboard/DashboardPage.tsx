@@ -23,6 +23,7 @@ import { BookingStatusBadge, PaymentStatusBadge } from '../../components/ui/Badg
 import { formatCurrency, formatDate } from '../../utils/formatters';
 import { useReportDashboardQuery } from '../../query/useReportDashboardQuery';
 import type { Booking, Payment } from '../../types';
+import { DemoDataButton } from '../growth/DemoDataButton';
 
 export type DashboardDatePreset = 'today' | 'last7days' | 'lastMonth' | 'last6months' | 'lastYear' | 'custom';
 
@@ -394,6 +395,7 @@ export const DashboardPage: React.FC = () => {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <DemoDataButton />
             <Button variant="outline" size="sm" icon={<Calendar className="w-4 h-4" />} onClick={() => navigate('/schedule')}>
               Schedule
             </Button>

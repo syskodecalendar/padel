@@ -7,6 +7,14 @@ verifyStandaloneConfiguration();
 await mkdir(process.env.UPLOAD_ROOT_DIR, { recursive: true });
 const { bootstrapStandalone } = await import("../apps/api/prisma/bootstrap-standalone.js");
 const club = await bootstrapStandalone();
+if (process.env.SEED_DEMO_SYSTEM === "true") {
+  try {
+    const { populateDemoSystem } = await import("../apps/api/prisma/seed-demo-system.js");
+    console.log((await populateDemoSystem(club.id)).message);
+  } catch (error) {
+    console.error("Demo system population could not be completed; retry from the dashboard:", error);
+  }
+}
 if (process.env.SEED_DEMO_TOURNAMENTS === "true") {
   try {
     const { seedDemoTournaments } = await import("../apps/api/prisma/seed-demo-tournaments.js");
