@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { drawPlan, knockoutPlan, qualifierKnockoutPlan, roundRobinPlan, seedPositions, standings, validateScore, teamLevel, DEFAULT_SCORE_RULES } from '../src/services/growth/tournamentEngine.js';
 import { checkCategoryLevels, levelSchema } from '../src/services/growth/playerLevels.js';
+import { rewardSchema, courtRewardInput } from '../src/services/growth/loyaltyService.js';
 import { categorySchema } from '../src/services/growth/tournamentService.js';
 import { prizeRecipients } from '../src/services/growth/tournamentPrizes.js';
 import { decodeAdminPermissions } from '../src/utils/adminPermissionCodec.js';
@@ -103,4 +104,11 @@ test('placement points split exactly per entry or award the configured amount pe
   assert.deepEqual(prizeRecipients(prize,entry),[{userId:'captain',points:51},{userId:'partner',points:50}]);
   assert.deepEqual(prizeRecipients({...prize,allocation:'PER_PLAYER'},entry).map(r=>r.points),[101,101]);
   assert.deepEqual(prizeRecipients(prize,{...entry,partnerId:null}),[{userId:'captain',points:101}]);
+});
+
+test('direct court rewards require supported durations and explicit acceptance of the server points price',()=>{
+  const base={title:'Court reward',type:'COURT_TIME',pointsCost:100,valueFils:0,stock:10,perMemberLimit:5,validityDays:90,isActive:true,courtBookingEnabled:true};
+  for(const courtMinutes of [60,90,120,150,180])assert.ok(rewardSchema.safeParse({...base,courtMinutes}).success);
+  for(const extra of [{courtMinutes:0},{courtMinutes:30},{courtMinutes:240},{courtMinutes:60,type:'MERCHANDISE'}])assert.equal(rewardSchema.safeParse({...base,...extra}).success,false);
+  assert.equal(courtRewardInput.safeParse({courtId:'court',startTime:new Date().toISOString(),rewardVersion:1,acceptedPointsCost:100,acceptedTerms:false}).success,false);
 });

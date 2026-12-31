@@ -133,3 +133,43 @@ GET /me/tournament-prizes returns my awards, snapshots and statuses. Show PENDIN
 Do not create prizes, choose winners, credit points, transfer prize money or reserve free court time locally. Show the club's published winners and award records. Court rewards need a normal staff-arranged booking; inventory/cash handover is handled by the club. Optional tournament campaign bonuses are separate from announced placement prizes.
 Keep ordinary court booking, loyalty rewards and existing Tap tests intact. Check /capabilities and rebuild the APK after integrating.
 ```
+
+
+## Follow-up: editable tournaments and booking court time directly with points
+
+Paste this latest follow-up into Lovable after the Render update deploys:
+
+```text
+Extend the CUSTOMER app using our existing Render API:
+https://padel-club-api-nero.onrender.com/api/mobile/v1
+Keep the shared customer account, points ledger, bookings and existing design. Do not add admin editing/draw/demo-seeding controls to the customer app.
+
+TOURNAMENT UPDATES
+Admin can now edit future entry fees, add prizes, and manually change unplayed generated draws. Read the API again when opening or refreshing a tournament. Use the entry's own saved payments array for already-registered player fees; a changed category price does not reprice their existing entry.
+Keep the connected bracket driven by actual nextMatchId/nextSlot links. Do not cache old match IDs forever: an edited unplayed stage can have new IDs and cleared schedules. Refresh opponents, dates and group/knockout stages. Preserve approved scores and display only server-published winners.
+New prizes can be added after winners are published. Refresh the category prize cards, /me/tournament-prizes and /loyalty/me. Do not locally duplicate or calculate prize credits.
+The two clearly labelled fictional examples "Demo: Start Now Doubles" and "Demo: Finished Championship" should appear through the ordinary tournament API once admin prepares them. Never hard-code their players, winners or fixtures.
+
+LOYALTY REWARDS
+GET /loyalty/rewards now returns courtBookingEnabled, courtMinutes and courtIds on each reward. For ordinary vouchers, keep the existing redemption flow. For a reward with courtBookingEnabled:true, replace the simple Redeem button with "Choose court & time".
+Show its exact points price, duration, stock, per-member limit, availability dates and terms. An empty courtIds list means all active courts; otherwise show only the named eligible courts. Court-time prices are set by admin. Do not calculate them from BHD or the generic loyalty reference exchange rate.
+
+CHOOSE AN AVAILABLE SLOT
+Use the existing bookings/window-options API and its existing request/response shape to select an available date, start time, court and the reward's exact duration. Use returned ISO timestamps. Filter to reward.courtIds when non-empty. Respect normal booking-open/lead-time rules. Do not invent slots, book a longer duration, or write a separate booking to Supabase/Lovable.
+Show a confirmation: "Book [court], [date/time Bahrain], [duration] for [points] points" and require the customer's agreement before deducting points.
+
+BOOK USING POINTS
+POST /loyalty/rewards/{rewardId}/book-court
+Authorization: Bearer <customer token>
+X-Idempotency-Key: <fresh UUID, reused only for exact retries>
+Body: {courtId,startTime:<returned ISO>,rewardVersion:<reward.version>,acceptedPointsCost:<reward.pointsCost>,acceptedTerms:true}
+The server sets the booking owner, duration and price. Do not send a balance, paid flag, alternative payer, cash amount, add-ons or an online-payment redirect result.
+A successful {data:redemption} has status BOOKED, bookingId, pointsCost, and rewardSnapshot with courtName, courtMinutes, startTime, endTime and bookingId. Show the actual booking confirmation immediately, then refresh the loyalty balance, my redemptions and my bookings. Keep retrying an uncertain network result with the same key and body; do not generate a new key that could book twice.
+The customer pays the reward points cost and zero BHD. Do not open Tap or create a second ordinary booking. A points-funded booking earns no additional booking/referral points.
+Handle insufficient points, disabled loyalty, suspended cards, changed reward prices/versions, sold-out rewards, redemption limits, closed bookings, unavailable slots and duration/court restrictions. On a stale slot show Retry/choose another slot; do not show a success or subtract local points when the server rejects it.
+
+MY BOOKINGS / REWARDS
+Display BOOKED court redemptions as actual court bookings, with the booking reference and "Paid with loyalty points". Open the existing booking details using bookingId. Keep them visible in both customer bookings and the admin's shared bookings system.
+For cancellations/time changes, follow the existing "contact the club" policy. Staff cancellation releases the slot and returns points exactly once; refresh the balance/status. Do not allow the ordinary reschedule or payment-intent flow for points bookings, and do not mark a BOOKED redemption expired solely because a voucher timer passed.
+Keep existing non-bookable court vouchers and other gift rewards working through their current club-fulfilment flow. No Tap changes are required for this points-booking journey. Check capabilities.courtTimeBooking and rebuild the APK after implementing.
+```

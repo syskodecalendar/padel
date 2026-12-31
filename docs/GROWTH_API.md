@@ -149,7 +149,7 @@ The additive `20261230160000_tournament_levels` migration creates club-scoped sk
 - Staff `GET /api/admin/v1/tournaments/options`: each customer now includes `playerLevel: { level: number|null, version, assessedAt, scale }`.
 - Staff `PUT /api/admin/v1/tournaments/players/{userId}/level`: `{ "level": 3.25, "version": 0, "reason": "Coach assessment" }`. Version 0 is required for the first assessment; subsequent edits use the returned version. Null marks the player unrated. Requires tournament section access, same-club MEMBER/GUEST account, and an audit reason. Assessments update open registration snapshots only; generated draws retain their snapshot.
 - Customer `GET /api/mobile/v1/me/padel-level`: authenticated own assessment only, `{ data: { level, version, assessedAt, scale: {id:"CLUB_0_7",min:0,max:7,source:"CLUB_ASSESSED",description} } }`. No customer write route.
-- Category create/update accepts nullable `minLevel` and `maxLevel`, each 0–7. Both empty means open. When either bound is set, both players must be assessed and inside the permitted inclusive range. This is checked on entry and again before drawing. Category rules still lock after the first entry. Mobile list/detail includes these bounds.
+- Category create/update accepts nullable `minLevel` and `maxLevel`, each 0–7. Both empty means open. When either bound is set, both players must be assessed and inside the permitted inclusive range. This is checked on entry and again before drawing. Playing structure and eligibility still lock after the first entry; fees can be edited prospectively and prizes can be extended as documented below. Mobile list/detail includes these bounds.
 - Published public draw entries add nullable `teamLevel` (mean of the two snapshot levels); they do not expose player IDs or private assessment notes.
 
 `POST /api/admin/v1/tournaments/categories/{categoryId}/draw` retains `version`, optional `preview` and `random`, and now accepts `mode`:
@@ -162,14 +162,14 @@ The additive `20261230160000_tournament_levels` migration creates club-scoped sk
 | `MANUAL`, groups + knockout | `groups: {"Group A":[entryIds],"Group B":[entryIds],...}`. Every configured group must exist and every confirmed team must occur once. Each group requires at least two teams and enough for its qualifier count. Fixtures within the chosen groups remain a complete round robin. Knockout qualifiers follow the existing automatic qualification logic. |
 | `MANUAL`, round robin | `slots: [entryIds]`, no nulls, each confirmed team once. Sets rotation order and first-round opponents while retaining every required league pairing. |
 
-All generation produces an unpublished draft. Reset an unpublished draw to change pairings. Published draws remain locked, including after results. Generation validates membership inside the club transaction and audits the chosen mode, placements and level snapshots. The admin graph renders actual `nextMatchId` / `nextSlot` links, scores, byes, winner state, zoom, team highlighting, list view and a printable match list. It never generates a second bracket in the browser.
+All generation produces an unpublished draft. Use the manual draw editor to change an unplayed draft or published draw. Approved results are protected; qualifier knockout can be edited separately while retaining group results. Generation validates membership inside the club transaction and audits the chosen mode, placements and level snapshots. The admin graph renders actual `nextMatchId` / `nextSlot` links, scores, byes, winner state, zoom, team highlighting, list view and a printable match list. It never generates a second bracket in the browser.
 
 Level reference researched: [Playtomic's published 0–7 scale](https://playerhelp.playtomic.com/hc/en-gb/articles/19831827459345-The-Playtomic-Levels-ups-downs). This application does not use the Playtomic ranking algorithm or synchronize its ratings.
 
 
 ## Creation options, split fees and placement prizes (30 December 2026)
 
-This section extends the earlier 0–7-only and doubles-only contract. The initial admin creation form now includes event details plus the first category, submitted atomically as `initialCategory` in `POST /api/admin/v1/tournaments`. Existing category creation/edit endpoints accept the same category fields; eligibility, fees and prizes freeze after the first entry. More categories can be added later.
+This section extends the earlier 0–7-only and doubles-only contract. The initial admin creation form now includes event details plus the first category, submitted atomically as `initialCategory` in `POST /api/admin/v1/tournaments`. Existing category creation/edit endpoints accept the same category fields; playing structure/eligibility lock after entries; edited fees apply to future entries, and prizes remain editable until publication with add-only extensions afterward. More categories can be added later.
 
 ### Category fields
 
@@ -211,3 +211,57 @@ Category `prizeDefinitions` accepts up to 20 definitions:
 - Customer `GET /me/tournament-prizes` returns own snapshots/statuses without staff reasons, payout references or fulfiller IDs. Public event detail contains prize definitions; public placements stay hidden until winner publication, and private award records are excluded.
 
 Capabilities add `singles`, `letterLevels`, `splitEntryPayments`, `tournamentPointsPayment` and `structuredPrizes`. Existing `tapSettlement:false`, `loyaltyCheckoutDiscount:false` and `push:false` remain accurate.
+
+
+## Tournament editing, manual draw updates and direct court rewards (31 December 2026)
+
+### Editing an existing tournament
+
+The admin Edit tournament form now includes the selected category, fees and prizes. `PUT /api/admin/v1/tournaments/{eventId}` accepts the existing event fields plus `categoryUpdate:{id,data:<full category fields including its version>}`. Metadata and category edits are one transaction. Additional categories may still be created separately. An event without a category can supply `initialCategory` when edited.
+
+- Fees (`entryMode`, `entryFeeFils`, `entryPoints`) apply to **future registrations**. Existing per-player fee shares, charges, waivers and receipts are never silently rewritten or refunded. Use the entry's audited payment/waiver/refund actions for existing registrations.
+- Playing type, format, capacity, eligibility, scoring, rest and registration controls remain locked after entries. These fields are disabled in the edit form; fees and prizes remain available. Published draw event dates/rules remain locked.
+- Before winners are published, prize definitions can be edited. After publication, existing definitions cannot be changed or removed, but new prizes can be added. Each added prize issues one new award snapshot to the already published placing. Eligible points prizes can be credited immediately; existing awards are not reissued.
+
+### Editing a generated draw
+
+Staff `PUT /api/admin/v1/tournaments/categories/{categoryId}/draw`:
+`{version,reason,scope:"ALL"|"KNOCKOUT",slots?:[entryIds/null],groups?:{"Group A":[entryIds],...}}`.
+
+The manual placement rules match the existing generator. Every eligible entry must occur once. Draft and published draws can be edited while the affected stage has no approved played results. Automatic byes do not count as played results. A past scheduled match must be cleared before editing. Saving replaces pairings and clears court schedules in the affected stage, records old pairings/schedules and the reason, and notifies affected players for a published draw.
+
+For groups + knockout, `scope:KNOCKOUT` edits only actual qualifiers and preserves completed group matches, standings and other stages. UI selects that scope when qualifier matches exist. Approved results must be officially reopened before their affected pairings can change; published winners prevent draw edits. There is no silent deletion of played results.
+
+### Demonstration examples
+
+Staff `POST /api/admin/v1/tournaments/demo-examples` creates:
+1. **Demo: Start Now Doubles** — four fictional pairs, free confirmed entry, published unplayed knockout draw, event dates starting now.
+2. **Demo: Finished Championship** — four fictional pairs, approved results, champion/runner-up and published prizes.
+3. Three labelled demo loyalty rewards, including a bookable court-time reward.
+
+The admin **Demo examples** button calls this route. The existing `SEED_DEMO_TOURNAMENTS=true` Render startup path also prepares the examples once after deployment. Separate completion/lease metadata and a durable audit marker prevent repeat runs from overwriting admin edits or duplicating completed examples. No passwords, existing customer balances, loyalty enablement or booking-open policies are changed. Demo accounts are fictional with no password. Demo rewards have configurable example points prices; review them before customer rollout.
+
+### Buy court time using loyalty points
+
+Loyalty rewards add:
+- `courtBookingEnabled:boolean` (default false preserves old voucher behaviour).
+- `courtMinutes`: direct booking supports 60, 90, 120, 150 or 180 minutes, subject to the selected court's actual duration rules.
+- `courtIds:string[]`: eligible active courts in this club; empty means all active courts.
+
+Staff can use **Loyalty & Rewards → Rewards → Add court-time reward** to configure duration, price in points, eligible courts, stock, limits, dates and terms. The points price is fixed per reward redemption, not inferred from the monetary reference value or the programme's intended checkout-discount percentage. Existing non-bookable vouchers retain their staff fulfilment journey.
+
+Customer flow:
+1. `GET /loyalty/rewards` — choose a published reward with `courtBookingEnabled:true`.
+2. Use the existing `/bookings/window-options` customer API with the reward duration to select an available court/time. Keep the API's returned ISO timestamps; do not reconstruct availability in a separate database.
+3. `POST /loyalty/rewards/{rewardId}/book-court`, customer Bearer token and unique `X-Idempotency-Key`:
+   `{courtId,startTime:<ISO>,rewardVersion,acceptedPointsCost:<shown price>,acceptedTerms:true}`.
+4. Response `{data:redemption}` has `status:BOOKED`, `bookingId`, points cost and snapshot fields `courtName`, `courtMinutes`, `startTime`, `endTime`, `bookingId`.
+5. Refresh `/loyalty/me`, `/loyalty/me/redemptions` and ordinary bookings. The actual confirmed booking is visible in the existing admin bookings section and blocks other bookings/tournament reservations.
+
+Availability, complete duration coverage, rate-band restrictions, court scope, active account/card, balance, stock, member limit, booking-open policy, lead time, guest checks and active booking limits are validated server-side. Cost acceptance and reward version prevent stale prices. A race or validation failure rolls back both the reservation and points debit. Retries with the same key/body return the same booking; a changed body/key conflict is rejected.
+
+These bookings have zero BHD due and a ledger-funded redemption; they do not initiate Tap, charge a card, allow add-ons or produce additional booking/referral earning. Do not call ordinary reward `/redeem` for a bookable court-time reward: it returns REWARD_BOOKING_REQUIRED. Do not route its points price through an online payment gateway.
+
+Cancellations follow the existing club-managed booking policy. Staff can cancel through the booking screen or the loyalty redemption action; booking release, returned points and restored reward stock are committed once, with audit/notification records. A completed booking cannot be refunded as unused court time. Ordinary patch/reschedule/delete/payment-intent routes cannot silently change, delete or recharge a points booking. Contact the club to cancel, then choose a new available slot when a different time is needed.
+
+`GET /capabilities` adds `courtTimeBooking:true`. Existing `tapSettlement:false`, `loyaltyCheckoutDiscount:false` (general checkout discounts) and `push:false` remain unchanged. Shared in-app notifications are created for the customer/admin booking journey.

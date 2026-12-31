@@ -11,6 +11,8 @@ if (process.env.SEED_DEMO_TOURNAMENTS === "true") {
   try {
     const { seedDemoTournaments } = await import("../apps/api/prisma/seed-demo-tournaments.js");
     console.log(await seedDemoTournaments(club.id) ? "Demo tournaments and teams added." : "Demo tournaments were already added; nothing changed.");
+    const { seedDemoShowcase } = await import("../apps/api/prisma/seed-demo-showcase.js");
+    console.log((await seedDemoShowcase(club.id)).message);
   } catch (error) {
     // Demo content must never stop the service from starting; the next start resumes it.
     console.error("Demo tournaments could not be completed:", error);

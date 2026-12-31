@@ -23,7 +23,7 @@ else {
   const users=[];
   for(let i=0;i<40;i++)users.push(await prisma.user.create({data:{email:`customer-${i}-${randomUUID()}@local.test`,fullName:`Player ${i+1}`,role:'MEMBER',clubId:club.id,passwordHash}}));
   const outsider=await prisma.user.create({data:{email:`outsider-${randomUUID()}@local.test`,fullName:'Other customer',role:'MEMBER',clubId:otherClub.id,passwordHash}});
-  const courts=[];for(let i=0;i<3;i++)courts.push(await prisma.court.create({data:{name:`Test court ${i+1}`,clubId:club.id,surface:'INDOOR',basePrice:12,basePriceMinor:1200n,currencyCode:'BHD',allowedDurationMinutes:[60,90,120]}}));
+  const courts=[];for(let i=0;i<3;i++)courts.push(await prisma.court.create({data:{name:`Test court ${i+1}`,clubId:club.id,surface:'INDOOR',pricingMode:'HOURLY_LEGACY',basePrice:12,basePriceMinor:1200n,currencyCode:'BHD',allowedDurationMinutes:[60,90,120]}}));
   const templates=[];for(const court of courts)for(let day=0;day<7;day++)for(let minute=360;minute<1440;minute+=30){const time=m=>m>=1440?'00:00':`${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`;templates.push({courtId:court.id,dayOfWeek:day,startLocalTime:time(minute),endLocalTime:time(minute+30),priceMinor:600n,currencyCode:'BHD'});}
   await prisma.courtSlotTemplate.createMany({data:templates});
   const tokens=new Map();
@@ -408,6 +408,84 @@ else {
     const own=(await customer(player,'get','/me/tournament-prizes').expect(200)).body.data;assert.ok(own.some(p=>p.id===award.id));assert.ok(own.every(p=>!('reason' in p)&&!('reference' in p)));
     const current=await detail(event.id);await staff('post',`/tournaments/${event.id}/actions`,{action:'CANCEL',version:current.version,reason:'Event cancelled after publication test'}).expect(200);
     assert.equal(await pointBalance(player),before);c=(await detail(event.id)).categories[0];assert.equal(c.prizeAwards.find(p=>p.id===courtPrize.id).status,'RECOVERY_REQUIRED');assert.equal(c.prizeAwards.find(p=>p.id===cash.id).status,'RECOVERY_REQUIRED');
+  });
+
+  const categoryInput=(c,extra={})=>({...Object.fromEntries(['name','playType','format','capacity','entryFeeFils','entryMode','entryPoints','allowedLevelCodes','prizeDefinitions','eligibility','minLevel','maxLevel','approvalRequired','waitlistEnabled','holdMinutes','groupCount','qualifiersPerGroup','minRestMinutes','scoreRules','version'].map(k=>[k,c[k]])),...extra});
+  const eventInput=(e,extra={})=>({...Object.fromEntries(['title','description','venue','bannerUrl','startsAt','endsAt','registrationOpensAt','registrationClosesAt','rules','refundPolicy','prizes','announcement','version'].map(k=>[k,e[k]])),...extra});
+  test('combined tournament editing changes future fees and prizes without rewriting registered player charges',async()=>{
+    const{event,category}=await eventAndCategory();const first=await addTeam(category,0);let e=await detail(event.id),c=e.categories[0];
+    const updated=eventInput(e,{title:'Edited event with fees',categoryUpdate:{id:c.id,data:categoryInput(c,{entryMode:'MIXED',entryFeeFils:10000,entryPoints:200,prizeDefinitions:[{position:1,type:'BALLS',title:'New champion balls',quantity:2}]})}});
+    await staff('put',`/tournaments/${e.id}`,updated).expect(200);e=await detail(e.id);c=e.categories[0];assert.equal(e.title,'Edited event with fees');assert.equal(c.entryPoints,200);assert.equal(c.entries[0].amountFils,0);assert.equal(c.entries[0].pointsCost,0);assert.equal(c.entries[0].status,'CONFIRMED');assert.equal(c.entries[0].payments.length,2);
+    const next=await addTeam(c,1);assert.equal(next.amountFils,10000);assert.equal(next.pointsCost,200);assert.equal(next.status,'HELD');
+    await staff('put',`/tournaments/${e.id}`,eventInput(e,{title:'Must roll back',categoryUpdate:{id:c.id,data:categoryInput(c,{playType:'SINGLES'})}})).expect(409);assert.equal((await detail(e.id)).title,'Edited event with fees');
+    assert.equal((await detail(e.id)).categories[0].entries.find(x=>x.id===first.id).amountFils,0);
+  });
+  test('finished tournaments allow additional prizes but preserve already published prize snapshots',async()=>{
+    const{event,category}=await eventAndCategory('KNOCKOUT',{capacity:2});await addTeam(category,0);await addTeam(category,1);await publishDraw(event);let c=await finishMatches(event);await staff('post',`/tournaments/categories/${c.id}/actions`,{action:'PUBLISH_WINNERS',version:c.version}).expect(200);c=(await detail(event.id)).categories[0];
+    await staff('put',`/tournaments/${event.id}/categories/${c.id}`,categoryInput(c,{prizeDefinitions:[{position:1,type:'POINTS',title:'Additional champion points',points:50,allocation:'PER_PLAYER'}]})).expect(200);c=(await detail(event.id)).categories[0];assert.equal(c.prizeAwards.length,1);assert.equal(c.prizeAwards[0].status,'FULFILLED');
+    await staff('put',`/tournaments/${event.id}/categories/${c.id}`,categoryInput(c,{prizeDefinitions:[]})).expect(409);
+    await staff('put',`/tournaments/${event.id}/categories/${c.id}`,categoryInput(c,{entryMode:'BHD',entryFeeFils:1000})).expect(200);const current=(await detail(event.id)).categories[0];assert.equal(current.prizeAwards.length,1);assert.equal(current.entries[0].amountFils,0);
+  });
+  test('generated and published unplayed draws can be manually edited with audited schedule release',async()=>{
+    const{event,category}=await eventAndCategory('KNOCKOUT',{capacity:4});const teams=[];for(let i=0;i<4;i++)teams.push(await addTeam(category,i));let c=(await detail(event.id)).categories[0];await staff('post',`/tournaments/categories/${c.id}/draw`,{version:c.version,random:false}).expect(200);c=(await detail(event.id)).categories[0];const slots=teams.map(e=>e.id);
+    await staff('put',`/tournaments/categories/${c.id}/draw`,{version:c.version,reason:'Manual organizer pairing review',slots}).expect(200);c=(await detail(event.id)).categories[0];assert.deepEqual(c.matches.filter(m=>m.round===1).flatMap(m=>[m.teamAId,m.teamBId]),slots);
+    await staff('post',`/tournaments/categories/${c.id}/actions`,{action:'PUBLISH_DRAW',version:c.version}).expect(200);c=(await detail(event.id)).categories[0];const first=c.matches.find(m=>m.round===1),start=new Date(future);start.setUTCDate(start.getUTCDate()+1);start.setUTCHours(14,0,0,0);
+    await staff('post',`/tournaments/matches/${first.id}/schedule`,{version:first.version,courtId:courts[2].id,startsAt:start.toISOString(),durationMinutes:90}).expect(200);
+    const before=(await detail(event.id)).categories[0];await staff('put',`/tournaments/categories/${c.id}/draw`,{version:before.version,reason:'Published pairing correction',slots:[slots[0],slots[2],slots[1],slots[3]]}).expect(200);c=(await detail(event.id)).categories[0];assert.ok(c.drawPublishedAt);assert.ok(c.matches.every(m=>!m.courtId&&!m.startsAt));assert.ok(c.matches.every(m=>m.id!==first.id));
+    const m=c.matches.find(m=>m.round===1);await staff('post',`/tournaments/matches/${m.id}/result`,{version:m.version,outcome:'PLAYED',score:[[6,4],[6,3]],reason:'Verified actual score'}).expect(200);c=(await detail(event.id)).categories[0];await staff('put',`/tournaments/categories/${c.id}/draw`,{version:c.version,reason:'Must not erase scores',slots}).expect(409);
+    assert.ok(await prisma.auditLog.count({where:{clubId:club.id,action:'EDIT_DRAW',entityId:c.id}})>=2);
+  });
+  test('qualifier knockout editing preserves group results and rejects duplicates',async()=>{
+    const{event,category}=await eventAndCategory('GROUP_KNOCKOUT',{capacity:4,groupCount:2,qualifiersPerGroup:2});for(let i=0;i<4;i++)await addTeam(category,i);await publishDraw(event);let c=await finishMatches(event,'GROUP');const groups=c.matches.filter(m=>m.stage==='GROUP'),ids=c.matches.filter(m=>m.stage==='KNOCKOUT'&&m.round===1).flatMap(m=>[m.teamAId,m.teamBId]);assert.equal(ids.length,4);
+    await staff('put',`/tournaments/categories/${c.id}/draw`,{version:c.version,scope:'KNOCKOUT',reason:'Invalid duplicate qualifier test',slots:[ids[0],ids[0],ids[2],ids[3]]}).expect(400);
+    await staff('put',`/tournaments/categories/${c.id}/draw`,{version:c.version,scope:'KNOCKOUT',reason:'Organizer cross-group pairing review',slots:[ids[0],ids[2],ids[1],ids[3]]}).expect(200);c=(await detail(event.id)).categories[0];assert.deepEqual(c.matches.filter(m=>m.stage==='GROUP'),groups);
+  });
+  async function openRewardBookings(){const old=await prisma.clubSettings.findUnique({where:{clubId:club.id}});await prisma.clubSettings.upsert({where:{clubId:club.id},create:{clubId:club.id,currencyCode:'BHD',timezone:'Asia/Bahrain',leadTimeMinutes:0,metadata:{bookingsOpen:true}},update:{leadTimeMinutes:0,metadata:{...old?.metadata,bookingsOpen:true}}});}
+  const rewardStart=(days=20,hour=10)=>{const d=new Date(Date.now()+days*86400000);d.setUTCHours(hour,0,0,0);return d.toISOString();};
+  async function directReward(extra={}){return(await staff('post','/loyalty/rewards',{title:'Bookable court time',description:'Choose an available court',type:'COURT_TIME',courtBookingEnabled:true,courtMinutes:60,pointsCost:100,valueFils:0,stock:10,perMemberLimit:5,validityDays:90,terms:'Club booking policies apply',isActive:true,...extra}).expect(201)).body.data;}
+  test('customers book real available court time with points atomically and retries return the same booking',async()=>{
+    await openRewardBookings();const u=users[6];await preparePoints(u);const before=await pointBalance(u),reward=await directReward(),key=randomUUID(),body={courtId:courts[0].id,startTime:rewardStart(),rewardVersion:reward.version,acceptedPointsCost:100,acceptedTerms:true};
+    const row=(await customer(u,'post',`/loyalty/rewards/${reward.id}/book-court`,body,key).expect(201)).body.data;assert.equal(row.status,'BOOKED');assert.ok(row.bookingId.startsWith('RWD-'));assert.equal(await pointBalance(u),before-100);
+    const retry=(await customer(u,'post',`/loyalty/rewards/${reward.id}/book-court`,body,key).expect(201)).body.data;assert.equal(retry.bookingId,row.bookingId);assert.equal(await pointBalance(u),before-100);
+    await customer(u,'post',`/loyalty/rewards/${reward.id}/book-court`,{...body,startTime:rewardStart(20,12)},key).expect(409);
+    const booking=await prisma.booking.findUnique({where:{id:row.bookingId}});assert.equal(booking.totalMinor,0n);assert.equal(booking.status,'CONFIRMED');assert.equal(booking.durationMinutes,60);
+    const response=await request(app).get(`/api/mobile/v1/bookings/${booking.id}`).set('Authorization',`Bearer ${tokens.get(u.id)}`).expect(200);assert.equal(response.body.id,booking.id);
+    await request(app).post(`/api/mobile/v1/bookings/${booking.id}/reschedule`).set('Authorization',`Bearer ${tokens.get(u.id)}`).send({startTime:rewardStart(20,12),durationMinutes:120}).expect(409);
+    await staff('post',`/loyalty/redemptions/${row.id}/actions`,{action:'CANCEL',reason:'Customer requested cancellation through the club'}).expect(200);await staff('post',`/loyalty/redemptions/${row.id}/actions`,{action:'CANCEL',reason:'Safe cancellation retry'}).expect(200);assert.equal(await pointBalance(u),before);assert.equal((await prisma.booking.findUnique({where:{id:booking.id}})).status,'CANCELLED');
+  });
+  test('court reward availability races and invalid requests never deduct points or stock',async()=>{
+    const a=users[7],b=users[8];for(const u of [a,b])await preparePoints(u);const balances=await Promise.all([pointBalance(a),pointBalance(b)]),reward=await directReward(),body={courtId:courts[1].id,startTime:rewardStart(21,12),rewardVersion:reward.version,acceptedPointsCost:100,acceptedTerms:true};
+    const responses=await Promise.all([customer(a,'post',`/loyalty/rewards/${reward.id}/book-court`,body,randomUUID()),customer(b,'post',`/loyalty/rewards/${reward.id}/book-court`,body,randomUUID())]);assert.deepEqual(responses.map(r=>r.status).sort(),[201,409]);
+    const after=await Promise.all([pointBalance(a),pointBalance(b)]);assert.equal(balances[0]+balances[1]-after[0]-after[1],100);assert.equal((await prisma.loyaltyReward.findUnique({where:{id:reward.id}})).stock,9);
+    await customer(a,'post',`/loyalty/rewards/${reward.id}/book-court`,{...body,startTime:rewardStart(22),acceptedPointsCost:1},randomUUID()).expect(409);
+    const otherCourt=await prisma.court.create({data:{clubId:otherClub.id,name:'Other club court',surface:'INDOOR',basePrice:12}});await customer(a,'post',`/loyalty/rewards/${reward.id}/book-court`,{...body,courtId:otherCourt.id},randomUUID()).expect(404);assert.deepEqual(await Promise.all([pointBalance(a),pointBalance(b)]),after);
+    await customer(a,'post',`/loyalty/rewards/${reward.id}/redeem`,{},randomUUID()).expect(400);
+  });
+  test('staff booking cancellation returns court reward points once and ordinary booking edits cannot bypass it',async()=>{
+    const u=users[9];await preparePoints(u);const before=await pointBalance(u),reward=await directReward(),row=(await customer(u,'post',`/loyalty/rewards/${reward.id}/book-court`,{courtId:courts[2].id,startTime:rewardStart(23),rewardVersion:reward.version,acceptedPointsCost:100,acceptedTerms:true},randomUUID()).expect(201)).body.data;
+    const core=(method,path,body)=>{const req=request(app)[method]('/api/bookings/'+row.bookingId+path).set('Cookie',adminCookie).set('X-Auth-Portal','admin').set('Origin','http://localhost:5173');return body?req.send(body):req;};
+    await core('patch','',{durationMinutes:120}).expect(409);await core('delete','').expect(409);await core('post','/payment-intent',{}).expect(409);
+    await core('post','/cancel',{reason:'Actual customer cancellation'}).expect(200);await core('post','/cancel',{reason:'Duplicate cancellation retry'}).expect(200);assert.equal(await pointBalance(u),before);assert.equal((await prisma.loyaltyReward.findUnique({where:{id:reward.id}})).stock,10);
+  });
+  test('demo examples create ready and finished tournaments plus rewards once and preserve admin edits',async()=>{
+    const result=(await staff('post','/tournaments/demo-examples',{}).expect(200)).body.data;assert.equal(result.created,true);assert.equal(result.eventIds.length,2);
+    const ready=await detail(result.eventIds[0]),finished=await detail(result.eventIds[1]);assert.ok(new Date(ready.startsAt)<new Date());assert.equal(ready.categories[0].status,'DRAW_PUBLISHED');assert.equal(ready.categories[0].entries.length,4);assert.equal(finished.categories[0].status,'COMPLETED');assert.ok(finished.categories[0].winnersPublishedAt);
+    await staff('put',`/tournaments/${ready.id}`,eventInput(ready,{title:'Demo edited by admin'})).expect(200);const again=(await staff('post','/tournaments/demo-examples',{}).expect(200)).body.data;assert.equal(again.created,false);assert.equal((await detail(ready.id)).title,'Demo edited by admin');assert.equal(await prisma.loyaltyReward.count({where:{clubId:club.id,title:{startsWith:'Demo:'}}}),3);
+    const profiles=await prisma.user.findMany({where:{email:{startsWith:'showcase.player'}}});assert.equal(profiles.length,8);assert.ok(profiles.every(p=>p.passwordHash===null));
+  });
+
+  test('court reward policy failures leave balances and stock unchanged and completed redemptions earn no extra points',async()=>{
+    const u=users[10];await preparePoints(u);const before=await pointBalance(u),reward=await directReward({courtIds:[courts[0].id]}),base={courtId:courts[0].id,startTime:rewardStart(25,10),rewardVersion:reward.version,acceptedPointsCost:100,acceptedTerms:true};
+    await customer(u,'post',`/loyalty/rewards/${reward.id}/book-court`,{...base,courtId:courts[1].id},randomUUID()).expect(400);
+    await prisma.clubSettings.update({where:{clubId:club.id},data:{metadata:{bookingsOpen:false}}});await customer(u,'post',`/loyalty/rewards/${reward.id}/book-court`,base,randomUUID()).expect(403);await openRewardBookings();
+    const day=new Date(base.startTime).getUTCDay(),segment=await prisma.courtSlotTemplate.findFirst({where:{courtId:courts[0].id,dayOfWeek:day,startLocalTime:'10:30'}});await prisma.courtSlotTemplate.update({where:{id:segment.id},data:{isActive:false}});
+    await customer(u,'post',`/loyalty/rewards/${reward.id}/book-court`,base,randomUUID()).expect(409);await prisma.courtSlotTemplate.update({where:{id:segment.id},data:{isActive:true}});
+    const expensive=await directReward({pointsCost:100000});await customer(u,'post',`/loyalty/rewards/${expensive.id}/book-court`,{...base,rewardVersion:expensive.version,acceptedPointsCost:100000},randomUUID()).expect(409);
+    assert.equal(await pointBalance(u),before);assert.equal((await prisma.loyaltyReward.findUnique({where:{id:reward.id}})).stock,10);
+    const row=(await customer(u,'post',`/loyalty/rewards/${reward.id}/book-court`,base,randomUUID()).expect(201)).body.data;
+    await prisma.booking.update({where:{id:row.bookingId},data:{status:'COMPLETED',completedAt:new Date()}});await loyalty.syncBookingLoyalty(row.bookingId);assert.equal(await pointBalance(u),before-100);assert.equal(await prisma.loyaltyLedger.count({where:{reference:row.bookingId,kind:'EARNED'}}),0);
+    await staff('post',`/loyalty/redemptions/${row.id}/actions`,{action:'CANCEL',reason:'Cannot refund played court time'}).expect(409);assert.equal(await pointBalance(u),before-100);
+    assert.equal((await staff('post','/tournaments/demo-examples',{}).expect(200)).body.data.created,false,'Durable demo marker survives booking settings edits');
   });
 
 }

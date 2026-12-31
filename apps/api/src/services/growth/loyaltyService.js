@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { prisma } from "../../db.js";
-import { audit, check, expectVersion, growthTx, notifyUsers, opaqueCode, pageArgs, pageResult } from "./common.js";
+import { audit, check, expectVersion, growthTx, notifyUsers, opaqueCode, pageArgs, pageResult, requestHash } from "./common.js";
+
+import { createCourtRewardBooking } from "./courtRewardBooking.js";
 
 export const DEFAULT_LOYALTY_RULES={pointsPerBhd:10,redemptionPoints:100,redemptionValueFils:1000,maxDiscountPercent:50,expiryMonths:12,tiers:[{name:'Bronze',threshold:0,multiplierBps:10000,benefits:'Standard club rewards'},{name:'Silver',threshold:1000,multiplierBps:12500,benefits:'1.25× eligible earning'},{name:'Gold',threshold:3000,multiplierBps:15000,benefits:'1.5× eligible earning'}]};
 const clean=(max)=>z.string().trim().max(max);
@@ -9,7 +11,7 @@ const rulesSchema=z.object({pointsPerBhd:z.number().int().min(0).max(10000),rede
   if(v.tiers[0].threshold!==0||v.tiers.some((t,i)=>i>0&&t.threshold<=v.tiers[i-1].threshold)||new Set(v.tiers.map(t=>t.name)).size!==v.tiers.length)ctx.addIssue({code:'custom',message:'Tier names must be unique; thresholds start at zero and increase',path:['tiers']});
 });
 export const programSchema=z.object({version:z.number().int().positive(),enabled:z.boolean(),terms:clean(12000),rules:rulesSchema}).strict().superRefine((v,ctx)=>{if(v.enabled&&v.terms.length<10)ctx.addIssue({code:'custom',message:'Publish loyalty terms before enabling the programme',path:['terms']});});
-export const rewardSchema=z.object({title:clean(120).min(3),description:clean(3000).default(''),type:z.enum(['VOUCHER','COURT_TIME','EQUIPMENT','MERCHANDISE','TOURNAMENT','PARTNER']),pointsCost:z.number().int().min(1).max(10000000),valueFils:z.number().int().min(0).max(10000000),stock:z.number().int().min(0).max(1000000),perMemberLimit:z.number().int().min(1).max(100),validityDays:z.number().int().min(1).max(1095),startsAt:z.string().datetime({offset:true}).nullable().default(null),endsAt:z.string().datetime({offset:true}).nullable().default(null),terms:clean(4000).default(''),isActive:z.boolean(),version:z.number().int().positive().optional()}).strict().superRefine((v,ctx)=>{if(v.startsAt&&v.endsAt&&Date.parse(v.startsAt)>=Date.parse(v.endsAt))ctx.addIssue({code:'custom',message:'End date must follow start date'});});
+export const rewardSchema=z.object({title:clean(120).min(3),description:clean(3000).default(''),type:z.enum(['VOUCHER','COURT_TIME','EQUIPMENT','MERCHANDISE','TOURNAMENT','PARTNER']),pointsCost:z.number().int().min(1).max(10000000),courtBookingEnabled:z.boolean().default(false),courtMinutes:z.number().int().min(0).max(240).default(0),courtIds:z.array(z.string().min(1)).max(100).default([]),valueFils:z.number().int().min(0).max(10000000),stock:z.number().int().min(0).max(1000000),perMemberLimit:z.number().int().min(1).max(100),validityDays:z.number().int().min(1).max(1095),startsAt:z.string().datetime({offset:true}).nullable().default(null),endsAt:z.string().datetime({offset:true}).nullable().default(null),terms:clean(4000).default(''),isActive:z.boolean(),version:z.number().int().positive().optional()}).strict().superRefine((v,ctx)=>{if(v.courtBookingEnabled&&(v.type!=='COURT_TIME'||![60,90,120,150,180].includes(v.courtMinutes)))ctx.addIssue({code:'custom',path:['courtMinutes'],message:'Choose a supported direct court duration: 60, 90, 120, 150 or 180 minutes'});if(v.startsAt&&v.endsAt&&Date.parse(v.startsAt)>=Date.parse(v.endsAt))ctx.addIssue({code:'custom',message:'End date must follow start date'});});
 export const campaignSchema=z.object({name:clean(100).min(3),type:z.enum(['MULTIPLIER','SIGNUP','BIRTHDAY','REFERRAL','TOURNAMENT_WIN','TOURNAMENT_PARTICIPATION']),bonusPoints:z.number().int().min(0).max(100000),multiplierBps:z.number().int().min(10000).max(100000),startsAt:z.string().datetime({offset:true}),endsAt:z.string().datetime({offset:true}),isActive:z.boolean(),version:z.number().int().positive().optional()}).strict().superRefine((v,ctx)=>{if(Date.parse(v.startsAt)>=Date.parse(v.endsAt))ctx.addIssue({code:'custom',message:'End date must follow start date'});});
 
 export async function programFor(tx,clubId) {
@@ -131,6 +133,7 @@ export async function cardAction(clubId,actor,userId,{action,reason}) {
 export async function saveReward(clubId,actor,input,id) {
   const{version,...parsed}=rewardSchema.parse(input),data={...parsed,startsAt:parsed.startsAt?new Date(parsed.startsAt):null,endsAt:parsed.endsAt?new Date(parsed.endsAt):null};
   return growthTx(clubId,async tx=>{
+    if(data.courtIds.length)check(await tx.court.count({where:{id:{in:data.courtIds},clubId,isActive:true}})===data.courtIds.length,'REWARD_COURTS_INVALID','Choose distinct active courts in this club',400);
     if(id){const old=await tx.loyaltyReward.findFirst({where:{id,clubId}});check(old,'REWARD_NOT_FOUND','Reward not found',404);expectVersion(old,version);}
     const row=id?await tx.loyaltyReward.update({where:{id},data:{...data,version:{increment:1}}}):await tx.loyaltyReward.create({data:{...data,clubId}});
     await audit(tx,actor,clubId,id?'UPDATE_REWARD':'CREATE_REWARD','LoyaltyReward',row.id,{...parsed});return row;
@@ -153,6 +156,7 @@ export async function redeem(clubId,actor,rewardId,key) {
     await expireLots(tx,account);
     const reward=await tx.loyaltyReward.findFirst({where:{id:rewardId,clubId,isActive:true}}),now=new Date();
     check(reward&&(!reward.startsAt||reward.startsAt<=now)&&(!reward.endsAt||reward.endsAt>now),'REWARD_UNAVAILABLE','This reward is not currently available',404);
+    check(!reward.courtBookingEnabled,'REWARD_BOOKING_REQUIRED','Select an available court and time to redeem this court reward',400);
     check(reward.stock>0,'REWARD_OUT_OF_STOCK','This reward is out of stock');
     const count=await tx.loyaltyRedemption.count({where:{accountId:account.id,rewardId,status:{not:'CANCELLED'}}});check(count<reward.perMemberLimit,'REWARD_LIMIT','You have reached this reward’s redemption limit');
     const metadata=await debit(tx,account,reward.pointsCost);
@@ -167,7 +171,7 @@ export async function redeem(clubId,actor,rewardId,key) {
 export async function redemptionAction(clubId,actor,id,{action,reason,reference}) {
   check(['FULFILL','CANCEL'].includes(action),'INVALID_ACTION','Unknown redemption action',400);check(reason?.trim().length>=3,'REASON_REQUIRED','Record the reason or fulfillment details',400);
   return growthTx(clubId,async tx=>{
-    const row=await tx.loyaltyRedemption.findFirst({where:{id,account:{clubId}},include:{account:true}});check(row,'VOUCHER_NOT_FOUND','Voucher not found',404);check(row.status==='ISSUED','VOUCHER_USED','This voucher is already closed');
+    const row=await tx.loyaltyRedemption.findFirst({where:{id,account:{clubId}},include:{account:true}});check(row,'VOUCHER_NOT_FOUND','Voucher not found',404);if(row.bookingId){check(action==='CANCEL','COURT_ALREADY_BOOKED','Court time is already booked; cancel the booking to return points');return cancelCourtRewardInTx(tx,clubId,actor,row,reason);}check(row.status==='ISSUED','VOUCHER_USED','This voucher is already closed');
     const p=await programFor(tx,clubId);
     if(action==='FULFILL'){
       check(row.expiresAt>new Date(),'VOUCHER_EXPIRED','This voucher expired');
@@ -182,6 +186,58 @@ export async function redemptionAction(clubId,actor,id,{action,reason,reference}
     const saved=await tx.loyaltyRedemption.update({where:{id},data:{status:action==='FULFILL'?'FULFILLED':'CANCELLED',usedAt:action==='FULFILL'?new Date():null}});
     await audit(tx,actor,clubId,action,'LoyaltyRedemption',id,{reason,reference:reference??null});return saved;
   });
+}
+
+export const courtRewardInput=z.object({courtId:z.string().min(1),startTime:z.string().datetime({offset:true}),rewardVersion:z.number().int().positive(),acceptedPointsCost:z.number().int().positive(),acceptedTerms:z.literal(true)}).strict();
+export async function bookCourtReward(clubId,actor,rewardId,input,key){
+  const data=courtRewardInput.parse(input),hash=requestHash({rewardId,...data});
+  return growthTx(clubId,async tx=>{
+    const p=await programFor(tx,clubId),account=await accountFor(tx,clubId,actor.id);
+    const prior=await tx.loyaltyRedemption.findUnique({where:{accountId_requestKey:{accountId:account.id,requestKey:key}}});
+    if(prior){check(prior.rewardId===rewardId&&prior.requestHash===hash,'IDEMPOTENCY_CONFLICT','This key was used for different reward booking details');return prior;}
+    check(p.enabled,'LOYALTY_DISABLED','The loyalty programme is disabled');
+    check(account.status==='ACTIVE'&&account.cardStatus==='ACTIVE','ACCOUNT_SUSPENDED','An active loyalty account and card are required',403);
+    const reward=await tx.loyaltyReward.findFirst({where:{id:rewardId,clubId,isActive:true}}),now=new Date();
+    check(reward?.courtBookingEnabled&&reward.type==='COURT_TIME'&&(!reward.startsAt||reward.startsAt<=now)&&(!reward.endsAt||reward.endsAt>now),'REWARD_UNAVAILABLE','This direct court-time reward is not available',404);
+    expectVersion(reward,data.rewardVersion);check(data.acceptedPointsCost===reward.pointsCost,'REWARD_PRICE_CHANGED','The reward cost changed. Review it before confirming.');
+    check(reward.stock>0,'REWARD_OUT_OF_STOCK','This reward is out of stock');
+    check(await tx.loyaltyRedemption.count({where:{accountId:account.id,rewardId,status:{not:'CANCELLED'}}})<reward.perMemberLimit,'REWARD_LIMIT','Your redemption limit has been reached');
+    await expireLots(tx,account);const allocations=await debit(tx,account,reward.pointsCost);
+    const booking=await createCourtRewardBooking(tx,clubId,actor,reward,data);
+    const row=await tx.loyaltyRedemption.create({data:{accountId:account.id,rewardId,code:opaqueCode('RW'),pointsCost:reward.pointsCost,bookingId:booking.id,status:'BOOKED',requestKey:key,requestHash:hash,expiresAt:booking.endTime,rewardSnapshot:{title:reward.title,type:reward.type,valueFils:reward.valueFils,terms:reward.terms,courtMinutes:reward.courtMinutes,courtId:booking.courtId,courtName:booking.courtName,startTime:booking.startTime.toISOString(),endTime:booking.endTime.toISOString(),bookingId:booking.id}}});
+    await tx.loyaltyReward.update({where:{id:rewardId},data:{stock:{decrement:1}}});
+    await tx.loyaltyLedger.create({data:{accountId:account.id,kind:'REDEEMED',points:-reward.pointsCost,sourceKey:`redeem:${row.id}`,reference:row.id,reason:`Court booking: ${reward.title}`,metadata:{...allocations,bookingId:booking.id}}});
+    await audit(tx,actor,clubId,'BOOK_COURT_WITH_POINTS','LoyaltyRedemption',row.id,{bookingId:booking.id,points:reward.pointsCost,courtId:booking.courtId});
+    await notifyUsers(tx,clubId,[actor.id],'Court booked with points',`${reward.courtMinutes} minutes on ${booking.courtName}. Booking ${booking.id}.`,{bookingId:booking.id,redemptionId:row.id});
+    const admins=await tx.user.findMany({where:{clubId,role:'CLUB_ADMIN'},select:{id:true}});
+    await notifyUsers(tx,clubId,admins.map(a=>a.id),'Loyalty court booking',`${actor.fullName} booked ${booking.courtName} using ${reward.pointsCost} points.`,{bookingId:booking.id,redemptionId:row.id});
+    return row;
+  });
+}
+
+export async function findCourtRewardBooking(bookingId){
+  if(!String(bookingId).startsWith('RWD-'))return null;
+  if(process.env.APP_PROFILE!=='render-staging'&&process.env.LOCAL_ISOLATED!=='true'&&process.env.NODE_ENV!=='test')return null;
+  return prisma.loyaltyRedemption.findUnique({where:{bookingId}});
+}
+async function cancelCourtRewardInTx(tx,clubId,actor,row,reason){
+  check(actor.role==='CLUB_ADMIN','CLUB_CANCELLATION_REQUIRED','Contact the club to cancel your court reward booking',403);
+  if(row.status==='CANCELLED')return row;
+  const booking=await tx.booking.findFirst({where:{id:row.bookingId,clubId}});
+  check(booking&&booking.status!=='COMPLETED','COURT_REWARD_COMPLETED','A completed court booking cannot be refunded as an unused reward');
+  check(row.status==='BOOKED','REWARD_ALREADY_CLOSED','This reward booking is already closed');
+  const account=row.account??await tx.loyaltyAccount.findUnique({where:{id:row.accountId}}),p=await programFor(tx,clubId);
+  await tx.booking.update({where:{id:booking.id},data:{status:'CANCELLED',paymentStatus:'CANCELLED',cancelledAt:new Date(),cancelReason:reason}});
+  await tx.bookingStatusEvent.create({data:{bookingId:booking.id,status:'CANCELLED',actorUserId:actor.id,reason}});
+  await credit(tx,account,{points:row.pointsCost,sourceKey:`reward-cancel:${row.id}`,kind:'RETURNED',reference:row.id,reason:`Court reward cancelled: ${reason}`,actorId:actor.id},p.rules);
+  await tx.loyaltyReward.update({where:{id:row.rewardId},data:{stock:{increment:1}}});
+  const saved=await tx.loyaltyRedemption.update({where:{id:row.id},data:{status:'CANCELLED'}});
+  await audit(tx,actor,clubId,'CANCEL_POINTS_BOOKING','LoyaltyRedemption',row.id,{reason,bookingId:booking.id});
+  await notifyUsers(tx,clubId,[account.userId],'Court reward booking cancelled',`${row.pointsCost} points returned. ${reason}`,{bookingId:booking.id,redemptionId:row.id});return saved;
+}
+export async function cancelCourtRewardBooking(clubId,actor,bookingId,reason){
+  check(typeof reason==='string'&&reason.trim().length>=3,'REASON_REQUIRED','Record the cancellation reason',400);
+  return growthTx(clubId,async tx=>{const row=await tx.loyaltyRedemption.findFirst({where:{bookingId,account:{clubId}},include:{account:true}});check(row,'REWARD_NOT_FOUND','Reward booking not found',404);await cancelCourtRewardInTx(tx,clubId,actor,row,reason);return tx.booking.findUnique({where:{id:bookingId},include:{court:true,user:true}});});
 }
 
 async function reverseLedger(tx,account,earned,reason) {
@@ -212,6 +268,7 @@ export async function syncBookingLoyalty(bookingId) {
     if(old||account.status!=='ACTIVE'||b.status!=='COMPLETED'||!paid||b.currencyCode!=='BHD'||!b.completedAt||b.completedAt<account.enrolledAt)return;
     const ruleVersion=await tx.loyaltyRuleVersion.findFirst({where:{clubId:b.clubId,effectiveAt:{lte:b.completedAt}},orderBy:{effectiveAt:'desc'}});
     if(!ruleVersion?.enabled)return;
+    if(b.totalMinor<=0n)return; // Points-funded/free court time never earns booking or referral points.
     const rules=ruleVersion.rules;
     const tier=await tierFor(tx,account,rules,b.completedAt),campaigns=await activeCampaigns(tx,b.clubId,'MULTIPLIER',b.completedAt);
     const campaignBps=Math.max(10000,...campaigns.map(c=>c.multiplierBps));
