@@ -147,24 +147,27 @@ export async function saveCampaign(clubId,actor,input,id) {
     await audit(tx,actor,clubId,id?'UPDATE_CAMPAIGN':'CREATE_CAMPAIGN','LoyaltyCampaign',row.id,parsed);return row;
   });
 }
-export async function redeem(clubId,actor,rewardId,key) {
+export const courtVoucherPurchaseInput=z.object({rewardVersion:z.number().int().positive(),acceptedPointsCost:z.number().int().positive(),acceptedTerms:z.literal(true)}).strict();
+const voucherPurchaseHash=(rewardId,input)=>requestHash({operation:'COURT_VOUCHER_PURCHASE',rewardId,...courtVoucherPurchaseInput.parse(input)});
+export async function redeem(clubId,actor,rewardId,key,input={}) {
   return growthTx(clubId,async tx=>{
     const p=await programFor(tx,clubId),account=await accountFor(tx,clubId,actor.id);
     const prior=await tx.loyaltyRedemption.findUnique({where:{accountId_requestKey:{accountId:account.id,requestKey:key}}});
-    if(prior){check(prior.rewardId===rewardId,'IDEMPOTENCY_CONFLICT','This key was used for another reward');return prior;}
+    if(prior){check(prior.rewardId===rewardId&&(!prior.requestHash||prior.requestHash===voucherPurchaseHash(rewardId,input)),'IDEMPOTENCY_CONFLICT','This key was used for different redemption details');return prior;}
     check(p.enabled,'LOYALTY_DISABLED','The loyalty programme is not enabled');check(account.status==='ACTIVE'&&account.cardStatus==='ACTIVE','ACCOUNT_SUSPENDED','This loyalty account or card is suspended',403);
     await expireLots(tx,account);
     const reward=await tx.loyaltyReward.findFirst({where:{id:rewardId,clubId,isActive:true}}),now=new Date();
     check(reward&&(!reward.startsAt||reward.startsAt<=now)&&(!reward.endsAt||reward.endsAt>now),'REWARD_UNAVAILABLE','This reward is not currently available',404);
-    check(!reward.courtBookingEnabled,'REWARD_BOOKING_REQUIRED','Select an available court and time to redeem this court reward',400);
+    let purchaseHash=null;
+    if(reward.courtBookingEnabled){const accepted=courtVoucherPurchaseInput.parse(input);expectVersion(reward,accepted.rewardVersion);check(accepted.acceptedPointsCost===reward.pointsCost,'REWARD_PRICE_CHANGED','The reward cost changed. Review it before confirming.');purchaseHash=voucherPurchaseHash(rewardId,accepted);}
     check(reward.stock>0,'REWARD_OUT_OF_STOCK','This reward is out of stock');
     const count=await tx.loyaltyRedemption.count({where:{accountId:account.id,rewardId,status:{not:'CANCELLED'}}});check(count<reward.perMemberLimit,'REWARD_LIMIT','You have reached this reward’s redemption limit');
     const metadata=await debit(tx,account,reward.pointsCost);
-    const redemption=await tx.loyaltyRedemption.create({data:{accountId:account.id,rewardId,code:opaqueCode('RW'),pointsCost:reward.pointsCost,rewardSnapshot:{title:reward.title,type:reward.type,valueFils:reward.valueFils,terms:reward.terms},expiresAt:new Date(now.getTime()+reward.validityDays*86400000),requestKey:key}});
+    const redemption=await tx.loyaltyRedemption.create({data:{accountId:account.id,rewardId,code:opaqueCode('RW'),pointsCost:reward.pointsCost,rewardSnapshot:{title:reward.title,type:reward.type,valueFils:reward.valueFils,terms:reward.terms,...(reward.courtBookingEnabled?{courtBookingEnabled:true,courtMinutes:reward.courtMinutes,courtIds:reward.courtIds,validityDays:reward.validityDays}:{})},expiresAt:new Date(now.getTime()+reward.validityDays*86400000),requestKey:key,requestHash:purchaseHash}});
     await tx.loyaltyReward.update({where:{id:rewardId},data:{stock:{decrement:1},version:{increment:1}}});
     await tx.loyaltyLedger.create({data:{accountId:account.id,kind:'REDEEMED',points:-reward.pointsCost,sourceKey:`redeem:${redemption.id}`,reference:redemption.id,reason:reward.title,metadata}});
     await audit(tx,actor,clubId,'REDEEM','LoyaltyRedemption',redemption.id,{rewardId,points:reward.pointsCost});
-    await notifyUsers(tx,clubId,[actor.id],'Reward redeemed',`${reward.title} — show the voucher at the club.`,{redemptionId:redemption.id});return redemption;
+    await notifyUsers(tx,clubId,[actor.id],'Reward redeemed',`${reward.title} — ${reward.courtBookingEnabled?'saved in My Rewards. Choose an available court and time to use it.':'show the voucher at the club.'}`,{redemptionId:redemption.id});return redemption;
   });
 }
 
@@ -175,6 +178,7 @@ export async function redemptionAction(clubId,actor,id,{action,reason,reference}
     const p=await programFor(tx,clubId);
     if(action==='FULFILL'){
       check(row.expiresAt>new Date(),'VOUCHER_EXPIRED','This voucher expired');
+      check(!row.rewardSnapshot.courtBookingEnabled,'VOUCHER_BOOKING_REQUIRED','The customer must choose an available court and time to use this prepaid court voucher');
       if(['COURT_TIME','VOUCHER'].includes(row.rewardSnapshot.type)&&row.rewardSnapshot.valueFils>0){
         check(reference?.trim(),'BOOKING_REFERENCE_REQUIRED','Record the actual booking reference; availability and any discount must be handled by the club',400);
         const booking=await tx.booking.findFirst({where:{id:reference,clubId,userId:row.account.userId,status:{not:'CANCELLED'}}});check(booking,'BOOKING_NOT_FOUND','An active booking owned by this customer is required',400);
@@ -189,6 +193,33 @@ export async function redemptionAction(clubId,actor,id,{action,reason,reference}
 }
 
 export const courtRewardInput=z.object({courtId:z.string().min(1),startTime:z.string().datetime({offset:true}),rewardVersion:z.number().int().positive(),acceptedPointsCost:z.number().int().positive(),acceptedTerms:z.literal(true)}).strict();
+export const courtVoucherBookingInput=courtRewardInput.omit({rewardVersion:true,acceptedPointsCost:true});
+export async function bookCourtVoucher(clubId,actor,redemptionId,input,key){
+  const data=courtVoucherBookingInput.parse(input),hash=requestHash({redemptionId,...data});
+  return growthTx(clubId,async tx=>{
+    const account=await accountFor(tx,clubId,actor.id);
+    const row=await tx.loyaltyRedemption.findFirst({where:{id:redemptionId,accountId:account.id}});
+    check(row,'VOUCHER_NOT_FOUND','Voucher not found',404);
+    const prior=await tx.loyaltyRedemption.findUnique({where:{accountId_bookingRequestKey:{accountId:account.id,bookingRequestKey:key}}});
+    if(prior){check(prior.id===row.id&&prior.bookingRequestHash===hash,'IDEMPOTENCY_CONFLICT','This key was used for different voucher booking details');return prior;}
+    check(account.status==='ACTIVE'&&account.cardStatus==='ACTIVE','ACCOUNT_SUSPENDED','An active loyalty account and card are required',403);
+    check(row.status==='ISSUED'&&!row.bookingId,'VOUCHER_USED','This voucher is already used or closed');
+    check(row.expiresAt>new Date(),'VOUCHER_EXPIRED','This voucher expired');
+    const snapshot=row.rewardSnapshot;
+    check(snapshot.type==='COURT_TIME'&&snapshot.courtBookingEnabled===true&&[60,90,120,150,180].includes(snapshot.courtMinutes)&&Array.isArray(snapshot.courtIds),'VOUCHER_NOT_BOOKABLE','This voucher requires club fulfilment; it has no online court-time entitlement',400);
+    const endTime=new Date(Date.parse(data.startTime)+snapshot.courtMinutes*60000);
+    check(endTime<=row.expiresAt,'VOUCHER_BOOKING_DATE','Choose a session that finishes before this voucher expires',400);
+    // Honour the entitlement bought with points even if the catalogue price, stock,
+    // availability or programme enablement subsequently changes. Booking policies still apply.
+    const booking=await createCourtRewardBooking(tx,clubId,actor,{...snapshot,pointsCost:row.pointsCost},data);
+    const saved=await tx.loyaltyRedemption.update({where:{id:row.id},data:{status:'BOOKED',bookingId:booking.id,usedAt:new Date(),bookingRequestKey:key,bookingRequestHash:hash,rewardSnapshot:{...snapshot,courtId:booking.courtId,courtName:booking.courtName,startTime:booking.startTime.toISOString(),endTime:booking.endTime.toISOString(),bookingId:booking.id}}});
+    await audit(tx,actor,clubId,'BOOK_COURT_WITH_VOUCHER','LoyaltyRedemption',row.id,{bookingId:booking.id,courtId:booking.courtId,pointsAlreadyPaid:row.pointsCost});
+    await notifyUsers(tx,clubId,[actor.id],'Court booked with reward voucher',`${snapshot.courtMinutes} minutes on ${booking.courtName}. Booking ${booking.id}. No additional points or BHD charged.`,{bookingId:booking.id,redemptionId:row.id});
+    const admins=await tx.user.findMany({where:{clubId,role:'CLUB_ADMIN'},select:{id:true}});
+    await notifyUsers(tx,clubId,admins.map(a=>a.id),'Court reward voucher used',`${actor.fullName} booked ${booking.courtName} using a prepaid points voucher.`,{bookingId:booking.id,redemptionId:row.id});
+    return saved;
+  });
+}
 export async function bookCourtReward(clubId,actor,rewardId,input,key){
   const data=courtRewardInput.parse(input),hash=requestHash({rewardId,...data});
   return growthTx(clubId,async tx=>{

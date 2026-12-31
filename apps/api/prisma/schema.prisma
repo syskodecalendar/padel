@@ -1252,12 +1252,15 @@ model LoyaltyRedemption {
   usedAt        DateTime?
   requestKey    String
   requestHash   String?
+  bookingRequestKey String?
+  bookingRequestHash String?
   bookingId     String? @unique
   booking       Booking? @relation(fields: [bookingId], references: [id], onDelete: Restrict)
   createdAt     DateTime @default(now())
   account       LoyaltyAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
   reward        LoyaltyReward @relation(fields: [rewardId], references: [id], onDelete: Restrict)
   @@unique([accountId, requestKey])
+  @@unique([accountId, bookingRequestKey])
   @@index([accountId, status])
 }
 

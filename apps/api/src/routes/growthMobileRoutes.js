@@ -11,7 +11,7 @@ import * as f from "../services/growth/feedbackService.js";
 const router=createRouter();router.use(requireGrowth);
 const ownEntry=e=>{const keys=['id','categoryId','captainId','partnerId','teamName','roster','partnerStatus','approvalStatus','paymentStatus','status','amountFils','pointsCost','pointsPaid','pointsRefunded','cashPaidFils','paymentSplit','payments','entryType','paymentMethod','paymentReference','holdExpiresAt','seed','checkedInAt','termsAcceptedAt','partnerAcceptedAt','createdAt','updatedAt','category'];const safe=Object.fromEntries(keys.filter(k=>e[k]!==undefined).map(k=>[k,e[k]]));if(['HELD','OFFERED'].includes(safe.status)&&safe.holdExpiresAt&&new Date(safe.holdExpiresAt)<=new Date())safe.status='EXPIRED';return safe;};
 router.get('/me/padel-level',requireAuth,async(req,res)=>res.json({data:await levels.ownLevel(await clubFor(req),req.user.id)}));
-router.get('/capabilities',(_req,res)=>res.json({data:{contractVersion:1,tournaments:true,playerLevels:true,letterLevels:true,singles:true,splitEntryPayments:true,tournamentPointsPayment:true,structuredPrizes:true,courtTimeBooking:true,manualDraw:true,loyalty:true,tournamentPayments:['STAFF_CASH','STAFF_WAIVER','FREE','LOYALTY_POINTS','BHD_AND_POINTS'],tapSettlement:false,rewardFulfillment:'CLUB_DESK',loyaltyCheckoutDiscount:false,push:false,feedback:true}}));
+router.get('/capabilities',(_req,res)=>res.json({data:{contractVersion:1,tournaments:true,playerLevels:true,letterLevels:true,singles:true,splitEntryPayments:true,tournamentPointsPayment:true,structuredPrizes:true,courtTimeBooking:true,courtVoucherBooking:true,manualDraw:true,loyalty:true,tournamentPayments:['STAFF_CASH','STAFF_WAIVER','FREE','LOYALTY_POINTS','BHD_AND_POINTS'],tapSettlement:false,rewardFulfillment:'CLUB_DESK',loyaltyCheckoutDiscount:false,push:false,feedback:true}}));
 router.post('/feedback',requireAuth,async(req,res)=>res.status(201).json({data:f.publicFeedback(await f.submitFeedback(await clubFor(req),req.user,req.body))}));
 router.get('/me/feedback',requireAuth,async(req,res)=>res.json(await f.myFeedback(await clubFor(req),req.user,req.query)));
 router.get('/tournaments',async(req,res)=>{
@@ -57,7 +57,8 @@ router.get('/loyalty/rewards/:id',async(req,res)=>{
   check(p.enabled&&row&&(!row.startsAt||row.startsAt<=now)&&(!row.endsAt||row.endsAt>now),'REWARD_NOT_FOUND','Reward not found',404);res.json({data:row});
 });
 router.post('/loyalty/rewards/:id/book-court',requireAuth,async(req,res)=>res.status(201).json({data:await l.bookCourtReward(await clubFor(req),req.user,req.params.id,req.body,idempotencyKey(req))}));
-router.post('/loyalty/rewards/:id/redeem',requireAuth,async(req,res)=>res.status(201).json({data:await l.redeem(await clubFor(req),req.user,req.params.id,idempotencyKey(req))}));
+router.post('/loyalty/rewards/:id/redeem',requireAuth,async(req,res)=>res.status(201).json({data:await l.redeem(await clubFor(req),req.user,req.params.id,idempotencyKey(req),req.body)}));
+router.post('/loyalty/me/redemptions/:id/book-court',requireAuth,async(req,res)=>res.status(201).json({data:await l.bookCourtVoucher(await clubFor(req),req.user,req.params.id,req.body,idempotencyKey(req))}));
 router.get('/loyalty/me/redemptions',requireAuth,async(req,res)=>{
   const account=await l.accountFor(prisma,await clubFor(req),req.user.id);
   const rows=await prisma.loyaltyRedemption.findMany({where:{accountId:account.id},orderBy:[{createdAt:'desc'},{id:'desc'}],...pageArgs(req.query)});
