@@ -47,11 +47,11 @@ export interface LoyaltySummary {
 export interface Account {id: string;userId: string;cardNumber: string;cardStatus: string;status: string;user: Customer;summary: LoyaltySummary}
 export interface LedgerRow {id: string;kind: string;points: number;qualifyingPoints: number;reference: string | null;reason: string;createdAt: string}
 export interface Reward {
-  id: string;title: string;description: string;type: string;pointsCost: number;valueFils: number;stock: number;
+  id: string;title: string;description: string;type: string;pointsCost: number;courtBookingEnabled:boolean;courtMinutes:number;courtIds:string[];valueFils: number;stock: number;
   perMemberLimit: number;validityDays: number;startsAt: string | null;endsAt: string | null;terms: string;isActive: boolean;version: number;
 }
 export interface Campaign {id: string;name: string;type: string;bonusPoints: number;multiplierBps: number;startsAt: string;endsAt: string;isActive: boolean;version: number}
-export interface Redemption {id: string;code: string;pointsCost: number;status: string;expiresAt: string;createdAt: string;rewardSnapshot: {title: string;type: string;valueFils: number;terms: string};account: {userId: string;cardNumber: string}}
+export interface Redemption {id: string;code: string;pointsCost: number;status: string;expiresAt: string;createdAt: string;bookingId?:string|null;rewardSnapshot: {title: string;type: string;valueFils: number;terms: string;courtMinutes?:number;courtName?:string;startTime?:string;endTime?:string};account: {userId: string;cardNumber: string}}
 export interface AuditRow {id: string;createdAt: string;action: string;entityType: string;entityId: string;userId: string | null;payload: unknown}
 export interface LoyaltyReport {accounts: number;activeRewards: number;outstandingPoints: number;recoverablePoints: number;ledger: {kind: string;_sum: {points: number};_count: number}[];redemptions: {status: string;_count: number}[]}
 export interface Feedback {

@@ -309,6 +309,7 @@ model Booking {
   inventoryReservations InventoryReservation[]
   outboxEvents    OutboxEvent[]
   feedback        Feedback[]
+  loyaltyRedemption LoyaltyRedemption?
 
   @@index([clubId, courtId, bookingDate, startTime])
   @@index([clubId, userId, createdAt])
@@ -1221,6 +1222,9 @@ model LoyaltyReward {
   description   String @default("")
   type          String @default("VOUCHER")
   pointsCost    Int
+  courtBookingEnabled Boolean @default(false)
+  courtMinutes Int @default(0)
+  courtIds Json @default("[]")
   valueFils     Int @default(0)
   stock         Int @default(0)
   perMemberLimit Int @default(1)
@@ -1247,6 +1251,9 @@ model LoyaltyRedemption {
   expiresAt     DateTime
   usedAt        DateTime?
   requestKey    String
+  requestHash   String?
+  bookingId     String? @unique
+  booking       Booking? @relation(fields: [bookingId], references: [id], onDelete: Restrict)
   createdAt     DateTime @default(now())
   account       LoyaltyAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
   reward        LoyaltyReward @relation(fields: [rewardId], references: [id], onDelete: Restrict)

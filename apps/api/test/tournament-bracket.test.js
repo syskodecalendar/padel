@@ -55,7 +55,35 @@ test('initial tournament form exposes playing format, level eligibility, fees an
   const bundled=await build({entryPoints:[file],bundle:true,platform:'node',format:'cjs',write:false,loader:{'.css':'empty'},define:{'import.meta.env':'{}'},jsx:'automatic',external:['react','react/jsx-runtime']});
   const compiled=new Module(file);compiled.filename=file;compiled.paths=Module._nodeModulePaths(path.dirname(file));compiled._compile(bundled.outputFiles[0].text,file);
   const React=requireAdmin('react'),{renderToStaticMarkup}=requireAdmin('react-dom/server');
-  const html=renderToStaticMarkup(React.createElement(compiled.exports.TournamentSetupDialog,{createEvent:true,eventFields:[{key:'title',label:'Tournament title',required:true}],categoryFields:[{key:'format',label:'Tournament format',type:'select',options:[{value:'KNOCKOUT',label:'Knockout'},{value:'ROUND_ROBIN',label:'Round robin'},{value:'GROUP_KNOCKOUT',label:'Groups + knockout'}]}],initialEvent:{title:''},busy:false,onClose:()=>{},onSave:async()=>true}));
+  const html=renderToStaticMarkup(React.createElement(compiled.exports.TournamentSetupDialog,{createEvent:true,rulesLocked:true,eventFields:[{key:'title',label:'Tournament title',required:true},{key:'rules',label:'Tournament rules',type:'textarea',required:true}],categoryFields:[{key:'format',label:'Tournament format',type:'select',options:[{value:'KNOCKOUT',label:'Knockout'},{value:'ROUND_ROBIN',label:'Round robin'},{value:'GROUP_KNOCKOUT',label:'Groups + knockout'}]}],initialEvent:{title:''},busy:false,onClose:()=>{},onSave:async()=>true}));
   for(const text of ['Create tournament','Singles','Doubles','Knockout','Round robin','Groups + knockout','Free entry','BHD only','Loyalty points only','Points + BHD','Letter categories','Tournament prizes','Create tournament &amp; first category'])assert.ok(html.includes(text),`Creation form missing ${text}`);
-  assert.match(html,/Each player pays their own BHD and points share/);
+  assert.match(html,/Each player pays their own BHD and points share/);assert.ok(!html.match(/<textarea[^>]*>/)?.[0].includes('disabled'),'Starting a new event from a published event page must not lock new rules');
+});
+
+async function loadGrowthComponent(filename){
+  const {build}=requireAdmin('esbuild'),file=fileURLToPath(new URL(`../../Admin Panel/src/pages/growth/${filename}`,import.meta.url));
+  const bundled=await build({entryPoints:[file],bundle:true,platform:'node',format:'cjs',write:false,loader:{'.css':'empty'},define:{'import.meta.env':'{}'},jsx:'automatic',external:['react','react/jsx-runtime']});
+  const compiled=new Module(file);compiled.filename=file;compiled.paths=Module._nodeModulePaths(path.dirname(file));compiled._compile(bundled.outputFiles[0].text,file);return compiled.exports;
+}
+test('editing tournament keeps fee controls available after entry while locking playing structure',async()=>{
+  const {TournamentSetupDialog}=await loadGrowthComponent('TournamentSetupDialog.tsx'),React=requireAdmin('react'),{renderToStaticMarkup}=requireAdmin('react-dom/server');
+  const category={id:'cat',name:'Open',format:'KNOCKOUT',playType:'DOUBLES',capacity:8,entryMode:'MIXED',entryFeeFils:10000,entryPoints:200,scoreRules:{bestOf:3,gamesPerSet:6},entries:[{id:'entry'}],matches:[],allowedLevelCodes:[],prizeDefinitions:[],version:1};
+  const html=renderToStaticMarkup(React.createElement(TournamentSetupDialog,{createEvent:false,editingEvent:true,category,eventFields:[{key:'title',label:'Tournament title',required:true}],categoryFields:[{key:'format',label:'Format',type:'select',options:[{value:'KNOCKOUT',label:'Knockout'}]}],initialEvent:{title:'Existing event'},busy:false,onClose:()=>{},onSave:async()=>true}));
+  assert.match(html,/Edit tournament &amp; category/);assert.match(html,/Existing player fee shares and receipts stay unchanged/);assert.match(html,/Save tournament &amp; category/);
+  const fee=html.match(/<input[^>]*value="10"[^>]*>/)?.[0];assert.ok(fee);assert.ok(!fee.includes('disabled'));assert.match(html,/<select[^>]*disabled/);
+});
+test('manual generated-draw editor prefills opponents and requires a change reason',async()=>{
+  const {DrawSetup}=await loadGrowthComponent('DrawSetup.tsx'),React=requireAdmin('react'),{renderToStaticMarkup}=requireAdmin('react-dom/server');
+  const entries=[1,2,3,4].map(n=>({id:`team-${n}`,teamName:`Team ${n}`,status:'CONFIRMED',roster:[{level:3},{level:4}]}));
+  const matches=fixtures(4).map(m=>({...m,teamAId:m.round===1?`team-${m.position*2+1}`:null,teamBId:m.round===1?`team-${m.position*2+2}`:null}));
+  const html=renderToStaticMarkup(React.createElement(DrawSetup,{category:{name:'Open',format:'KNOCKOUT',entries,matches,groupCount:2,version:1},editing:true,busy:false,onClose:()=>{},onSave:async()=>true}));
+  assert.match(html,/Edit generated draw/);assert.match(html,/Reason for draw change/);assert.match(html,/Save draw changes/);assert.match(html,/clears their court schedules/);assert.match(html,/<option value="team-1" selected/);
+});
+test('draw-edit scope protects played group results while leaving unplayed qualifier knockout editable',async()=>{
+  const code=ts.transpileModule(readFileSync(new URL('../../Admin Panel/src/pages/growth/tournamentOptions.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText;
+  const{drawEditState}=await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+  const matches=[{id:'group',stage:'GROUP',status:'COMPLETED',outcome:'PLAYED'},{id:'semi',stage:'KNOCKOUT',status:'PENDING',round:1,teamAId:'a',teamBId:'b'}],category={format:'GROUP_KNOCKOUT',matches,entries:[{id:'a'},{id:'b'},{id:'c'}]};
+  const state=drawEditState(category);assert.equal(state.scope,'KNOCKOUT');assert.equal(state.reason,'');assert.equal(state.category.matches.length,1);assert.equal(state.category.entries.length,2);
+  assert.match(drawEditState({...category,winnersPublishedAt:new Date().toISOString()}).reason,/Winners are published/);
+  assert.match(drawEditState({...category,matches:[{...matches[1],status:'COMPLETED',outcome:'PLAYED'}]}).reason,/approved results/);
 });

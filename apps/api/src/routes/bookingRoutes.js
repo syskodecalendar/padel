@@ -39,6 +39,8 @@ import { runSideEffect } from "../utils/sideEffects.js";
 import { sendGuestEmailOnAdminPaymentConfirmation } from "../services/bookingPaymentEmailService.js";
 import { resolvePublicClubId } from "../services/aboutFacilityService.js";
 
+import { findCourtRewardBooking, cancelCourtRewardBooking } from "../services/growth/loyaltyService.js";
+
 const router = createRouter();
 
 const bookingInclude = {
@@ -609,6 +611,7 @@ router.patch("/:id", requireAuth, async (req, res) => {
     return res.status(403).json({ error: "Forbidden" });
   }
 
+  if(await findCourtRewardBooking(existing.id))return res.status(409).json({code:'POINTS_BOOKING_LOCKED',error:'This booking was purchased with loyalty points. Cancel through the club and redeem a new slot to change its time or price.'});
   const body = parsed.data;
   if (req.user.role !== "CLUB_ADMIN" && body.status && !["CONFIRMED"].includes(body.status)) {
     return res.status(403).json({ error: "Forbidden", code: "FORBIDDEN_STATUS_PATCH" });
@@ -782,6 +785,8 @@ router.post("/:id/complete", requireAuth, async (req, res) => {
   if (req.user.role !== "CLUB_ADMIN" && existing.userId !== req.user.id) {
     return res.status(403).json({ error: "Forbidden" });
   }
+  const courtReward=await findCourtRewardBooking(existing.id);
+  if(courtReward&&(courtReward.status!=='BOOKED'||existing.status!=='CONFIRMED'))return res.status(409).json({code:'POINTS_BOOKING_LOCKED',error:'This reward booking is no longer active.'});
   const updated = await prisma.booking.update({
     where: { id: existing.id },
     data: { status: "COMPLETED", completedAt: new Date() }
@@ -815,6 +820,11 @@ router.post("/:id/cancel", requireAuth, async (req, res) => {
   });
   if (!existing) return res.status(404).json({ error: "Booking not found" });
 
+  if(await findCourtRewardBooking(existing.id)){
+    if(req.user.clubId!==existing.clubId)return res.status(403).json({error:'Forbidden'});
+    const cancelled=await cancelCourtRewardBooking(existing.clubId,req.user,existing.id,parsed.data.reason);
+    scheduleDailyMetricsRefresh(existing.clubId,existing.startTime);return res.json(cancelled);
+  }
   const cancelReason = parsed.data.reason;
 
   const booking = await prisma.$transaction(async (tx) => {
@@ -912,6 +922,7 @@ router.post("/:id/reschedule", requireAuth, async (req, res) => {
     return res.status(403).json({ error: "Forbidden" });
   }
 
+  if(await findCourtRewardBooking(booking.id))return res.status(409).json({code:'POINTS_BOOKING_LOCKED',error:'Contact the club to cancel this points booking, then redeem a new slot.'});
   const nextStart = new Date(startTime);
   const nextEnd = new Date(nextStart.getTime() + durationMinutes * 60000);
   await ensureNoOverlap({
@@ -948,6 +959,7 @@ router.post("/:id/payment-intent", requireAuth, async (req, res) => {
   if (req.user.role !== "CLUB_ADMIN" && booking.userId !== req.user.id) {
     return res.status(403).json({ error: "Forbidden" });
   }
+  if(await findCourtRewardBooking(req.params.id))return res.status(409).json({code:'POINTS_BOOKING_SETTLED',error:'This court booking is already settled with loyalty points.'});
   const payment = await processPayment({
     bookingId: booking.id,
     clubId: booking.clubId,
@@ -958,6 +970,7 @@ router.post("/:id/payment-intent", requireAuth, async (req, res) => {
 });
 
 router.delete("/:id", requireRole(["CLUB_ADMIN"]), async (req, res) => {
+  if(await findCourtRewardBooking(req.params.id))return res.status(409).json({code:'POINTS_BOOKING_LOCKED',error:'Cancel the reward booking to return points and retain its history.'});
   await prisma.booking.delete({ where: { id: req.params.id } });
   res.status(204).send();
 });

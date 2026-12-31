@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "../../db.js";
@@ -13,10 +14,10 @@ const text = max => z.string().trim().max(max);
 const instant = z.string().datetime({ offset: true });
 const scoreRules = z.object({ bestOf: z.union([z.literal(1), z.literal(3)]), gamesPerSet: z.union([z.literal(4),z.literal(6)]), finalSetMatchTiebreak: z.boolean(), goldenPoint: z.boolean() }).strict();
 export const eventSchema = z.object({
-  title: text(140).min(3), description: text(8000).default(""), venue: text(200).default(""), bannerUrl: z.union([z.string().url().refine(s=>s.startsWith('https://')),z.literal("")]).optional(),
+  title: text(140).min(3), description: text(8000).default(""), venue: text(200).default(""), bannerUrl: z.union([z.string().url().refine(s=>s.startsWith('https://')),z.literal("")]).nullable().optional(),
   startsAt: instant, endsAt: instant, registrationOpensAt: instant, registrationClosesAt: instant,
   rules: text(12000).default(""), refundPolicy: text(4000).default(""), prizes: text(4000).default(""), announcement: text(4000).default(""),
-  initialCategory:z.lazy(()=>categorySchema).optional(), version: z.number().int().positive().optional()
+  initialCategory:z.lazy(()=>categorySchema).optional(), categoryUpdate:z.lazy(()=>z.object({id:z.string().min(1),data:categorySchema}).strict()).optional(), version: z.number().int().positive().optional()
 }).strict().superRefine((v,ctx)=> {
   if (Date.parse(v.endsAt)<=Date.parse(v.startsAt)) ctx.addIssue({code:'custom',message:'Event end must follow its start',path:['endsAt']});
   if (Date.parse(v.registrationClosesAt)<=Date.parse(v.registrationOpensAt) || Date.parse(v.registrationClosesAt)>Date.parse(v.startsAt)) ctx.addIssue({code:'custom',message:'Registration must close after opening and no later than the event start',path:['registrationClosesAt']});
@@ -54,8 +55,9 @@ const publicMatch = row => { const {approvedById,resultReason,...safe}=row;retur
 
 export async function saveEvent(clubId, actor, input, id) {
   const parsed = eventSchema.parse(input);
-  const {version,initialCategory,...values} = parsed;
-  check(!id||!initialCategory,"CATEGORY_SEPARATE","Edit existing categories separately",400);
+  const {version,initialCategory,categoryUpdate,...values} = parsed;
+  check(!initialCategory||!categoryUpdate,"CATEGORY_INPUT_CONFLICT","Choose an initial category or category update",400);
+  check(!categoryUpdate||id,"EVENT_REQUIRED","Category updates require an existing tournament",400);
   const data = {...values, bannerUrl: values.bannerUrl || null, startsAt:new Date(values.startsAt),endsAt:new Date(values.endsAt),registrationOpensAt:new Date(values.registrationOpensAt),registrationClosesAt:new Date(values.registrationClosesAt)};
   return growthTx(clubId, async tx=>{
     const old = id ? await eventFor(tx,clubId,id) : null;
@@ -67,6 +69,7 @@ export async function saveEvent(clubId, actor, input, id) {
     }
     const saved = old ? await tx.tournamentEvent.update({where:{id},data:{...data,version:{increment:1}}}) : await tx.tournamentEvent.create({data:{...data,clubId}});
     if(initialCategory){const{version:unused,...category}=categoryData(initialCategory);await tx.tournamentCategory.create({data:{...category,eventId:saved.id}});}
+    if(categoryUpdate)await saveCategoryInTx(tx,clubId,actor,saved.id,categoryUpdate.data,categoryUpdate.id);
     await audit(tx,actor,clubId,old?'UPDATE':'CREATE','TournamentEvent',saved.id,{title:saved.title});return saved;
   });
 }
@@ -98,16 +101,25 @@ export async function eventAction(clubId,actor,id,{action,version,reason}) {
 }
 
 function categoryData(input){const data=categorySchema.parse(input);return{...data,entryMode:data.entryMode??(data.entryFeeFils>0?'BHD':'FREE'),prizeDefinitions:normalizedPrizes(data.prizeDefinitions)};}
+async function saveCategoryInTx(tx,clubId,actor,eventId,input,id){
+  const {version,...data}=categoryData(input),event=await eventFor(tx,clubId,eventId);
+  check(!['CANCELLED','ARCHIVED'].includes(event.status),'EVENT_LOCKED','This event is read-only');
+  const old=id?await categoryFor(tx,clubId,id):null;
+  if(old){
+    check(old.eventId===eventId,'CATEGORY_NOT_FOUND','Category not found',404);expectVersion(old,version);
+    if(old.entries.length||old.matches.length){
+      const structural=['playType','format','capacity','eligibility','minLevel','maxLevel','approvalRequired','waitlistEnabled','holdMinutes','groupCount','qualifiersPerGroup','minRestMinutes','scoreRules','allowedLevelCodes'];
+      check(structural.every(k=>isDeepStrictEqual(old[k],data[k])),'CATEGORY_STRUCTURE_LOCKED','Playing format, capacity, eligibility and scoring lock after entries. Fees apply only to future entries; existing charges remain unchanged.');
+    }
+    if(old.winnersPublishedAt)check(old.prizeDefinitions.every(prize=>data.prizeDefinitions.some(p=>p.key===prize.key&&isDeepStrictEqual(p,prize))),'PUBLISHED_PRIZE_LOCKED','Published prizes cannot be removed or changed. Add a new prize, or reopen the official result for correction.');
+  }
+  const row=old?await tx.tournamentCategory.update({where:{id},data:{...data,version:{increment:1}}}):await tx.tournamentCategory.create({data:{...data,eventId}});
+  if(old?.winnersPublishedAt){const added=data.prizeDefinitions.filter(p=>!old.prizeDefinitions.some(o=>o.key===p.key));await publishPrizes(tx,clubId,{...old,version:row.version,prizeDefinitions:added},actor);}
+  await audit(tx,actor,clubId,old?'UPDATE':'CREATE','TournamentCategory',row.id,{name:row.name,feesApplyTo:'FUTURE_ENTRIES',previousFee:old?{fils:old.entryFeeFils,points:old.entryPoints}:null,newFee:{fils:row.entryFeeFils,points:row.entryPoints}});
+  return row;
+}
 export async function saveCategory(clubId,actor,eventId,input,id) {
-  const {version,...data}=categoryData(input);
-  return growthTx(clubId,async tx=>{
-    const event=await eventFor(tx,clubId,eventId);
-    check(!['CANCELLED','ARCHIVED'].includes(event.status),'EVENT_LOCKED','This event is read-only');
-    if(id){const old=await categoryFor(tx,clubId,id);check(old.eventId===eventId,'CATEGORY_NOT_FOUND','Category not found',404);expectVersion(old,version);
-      check(!old.matches.length&&!old.entries.length,'CATEGORY_LOCKED','Category rules and fees lock after the first entry; create a new category instead');}
-    const row=id?await tx.tournamentCategory.update({where:{id},data:{...data,version:{increment:1}}}):await tx.tournamentCategory.create({data:{...data,eventId}});
-    await audit(tx,actor,clubId,id?'UPDATE':'CREATE','TournamentCategory',row.id,{name:row.name});return row;
-  });
+  return growthTx(clubId,tx=>saveCategoryInTx(tx,clubId,actor,eventId,input,id));
 }
 
 export async function expireEntryHolds(tx, categoryId) {
@@ -275,6 +287,28 @@ export async function makeDraw(clubId,actor,id,{version,preview=false,random=tru
     await persistMatches(tx,id,plan.matches);
     await tx.tournamentCategory.update({where:{id},data:{status:'DRAW_READY',version:{increment:1}}});
     await audit(tx,actor,clubId,'GENERATE_DRAW','TournamentCategory',id,{random,mode,teams:entries.length,groups:plan.groups,slots:mode==='MANUAL'?slots??null:null,levels:entries.map(e=>({entryId:e.id,teamLevel:teamLevel(e)}))});
+    return categoryFor(tx,clubId,id);
+  });
+}
+
+export const editDrawSchema=z.object({version:z.number().int().positive(),reason:z.string().trim().min(3).max(2000),scope:z.enum(['ALL','KNOCKOUT']).default('ALL'),slots:z.array(z.string().min(1).nullable()).min(2).max(128).optional(),groups:z.record(z.array(z.string().min(1)).max(128)).optional()}).strict();
+export async function editDraw(clubId,actor,id,input){
+  const data=editDrawSchema.parse(input);
+  return growthTx(clubId,async tx=>{
+    const c=await categoryFor(tx,clubId,id);expectVersion(c,data.version);
+    check(c.event.status==='PUBLISHED'&&c.matches.length&&!c.winnersPublishedAt,'DRAW_NOT_EDITABLE','Only an existing active draw can be edited');
+    check(data.scope!=='KNOCKOUT'||c.format==='GROUP_KNOCKOUT'&&c.matches.some(m=>m.stage==='KNOCKOUT'),'INVALID_DRAW_SCOPE','This category has no qualifier knockout stage',400);
+    const affected=data.scope==='KNOCKOUT'?c.matches.filter(m=>m.stage==='KNOCKOUT'):c.matches;
+    check(!affected.some(m=>m.status==='COMPLETED'&&m.outcome!=='BYE'),'DRAW_RESULTS_EXIST','Approved results in this stage must be officially reopened before changing its pairings');
+    check(!affected.some(m=>m.startsAt&&m.startsAt<=new Date()&&m.status!=='COMPLETED'),'DRAW_MATCH_STARTED','A scheduled match has started; clear its schedule before editing the draw');
+    const eligible=data.scope==='KNOCKOUT'?new Set(affected.filter(m=>m.round===1).flatMap(m=>[m.teamAId,m.teamBId]).filter(Boolean)):null;
+    const entries=c.entries.filter(e=>e.status==='CONFIRMED'&&(!eligible||eligible.has(e.id)));
+    const plan=drawPlan(data.scope==='KNOCKOUT'?{...c,format:'KNOCKOUT'}:c,entries,false,{mode:'MANUAL',slots:data.slots,groups:data.groups});
+    await tx.tournamentMatch.deleteMany({where:{categoryId:id,...(data.scope==='KNOCKOUT'?{stage:'KNOCKOUT'}:{})}});
+    await persistMatches(tx,id,plan.matches);
+    await tx.tournamentCategory.update({where:{id},data:{status:c.drawPublishedAt?'DRAW_PUBLISHED':'DRAW_READY',version:{increment:1},placements:[]}});
+    await audit(tx,actor,clubId,'EDIT_DRAW','TournamentCategory',id,{reason:data.reason,scope:data.scope,oldMatches:affected.map(m=>({id:m.id,teamAId:m.teamAId,teamBId:m.teamBId,startsAt:m.startsAt?.toISOString()??null,courtId:m.courtId})),slots:data.slots??null,groups:plan.groups,schedulesCleared:true});
+    if(c.drawPublishedAt)await notifyUsers(tx,clubId,entries.flatMap(e=>[e.captainId,e.partnerId]),'Tournament draw updated',`The draw for ${c.event.title} — ${c.name} changed. Review your opponents and schedule.`,{eventId:c.eventId,categoryId:id});
     return categoryFor(tx,clubId,id);
   });
 }

@@ -26,6 +26,7 @@ tournaments.get('/options',options);loyalty.get('/options',options);
 
 tournaments.put('/players/:userId/level',async(req,res)=>res.json({data:await levels.savePlayerLevel(await clubFor(req),req.user,req.params.userId,req.body)}));
 
+tournaments.post('/demo-examples',async(req,res)=>{const {seedDemoShowcase}=await import('../../prisma/seed-demo-showcase.js');res.json({data:await seedDemoShowcase(await clubFor(req),req.user)});});
 tournaments.get('/',async(req,res)=>{
   const clubId=await clubFor(req);const rows=await prisma.tournamentEvent.findMany({where:{clubId},orderBy:[{startsAt:'desc'},{id:'desc'}],...pageArgs(req.query),include:{categories:{select:{id:true,name:true,format:true,status:true,capacity:true,winnersPublishedAt:true,_count:{select:{entries:true,matches:true}}}}}});
   res.json(pageResult(rows,req.query));
@@ -40,6 +41,7 @@ tournaments.post('/categories/:id/draw',async(req,res)=>{
   const data=z.object({version:z.number().int().positive(),preview:z.boolean().default(false),random:z.boolean().default(true),mode:z.enum(['RANDOM','LEVEL','MANUAL']).default('RANDOM'),slots:z.array(z.string().min(1).nullable()).min(2).max(128).optional(),groups:z.record(z.array(z.string().min(1)).max(128)).optional()}).strict().parse(req.body);
   res.json({data:await t.makeDraw(await clubFor(req),req.user,req.params.id,data)});
 });
+tournaments.put('/categories/:id/draw',async(req,res)=>res.json({data:await t.editDraw(await clubFor(req),req.user,req.params.id,req.body)}));
 tournaments.post('/categories/:id/actions',async(req,res)=>res.json({data:await t.categoryAction(await clubFor(req),req.user,req.params.id,action.parse(req.body))}));
 tournaments.post('/prizes/:id/fulfill',async(req,res)=>res.json({data:await prizes.fulfillPrize(await clubFor(req),req.user,req.params.id,req.body)}));
 tournaments.post('/entries',async(req,res)=>res.status(201).json({data:await t.createEntry(await clubFor(req),req.user,req.body,idempotencyKey(req),true)}));
