@@ -12,12 +12,12 @@ The mobile app is customer-only. Do not put staff credentials or staff actions i
 
 Use `Authorization: Bearer <customer access token>` on protected customer requests. Native refresh/session behavior is unchanged. New successful reads/mutations return `{data: ...}`. Lists return `{data: [...], meta: {nextCursor: null | string}}`; pass `?cursor=...&limit=30` (maximum 100). Inherited endpoints keep their existing shapes. Failures use `{code,error,requestId}`. Pass exact version numbers for administrative updates.
 
-Send `X-Idempotency-Key: <fresh UUID>` for team creation and reward redemption. Retry the same request with the same key; never reuse a key for a different action. The backend rejects mismatched payloads and serializes capacity/stock/points mutations.
+Send `X-Idempotency-Key: <fresh UUID>` for entry creation and reward redemption. Retry the same request with the same key; never reuse a key for a different action. The backend rejects mismatched payloads and serializes capacity/stock/points mutations.
 
 `GET /capabilities` is public and returns:
 
 ```json
-{"data":{"contractVersion":1,"tournaments":true,"loyalty":true,"tournamentPayments":["STAFF_CASH","STAFF_WAIVER","FREE"],"tapSettlement":false,"rewardFulfillment":"CLUB_DESK","loyaltyCheckoutDiscount":false,"push":false}}
+{"data":{"contractVersion":1,"tournaments":true,"loyalty":true,"tournamentPayments":["STAFF_CASH","STAFF_WAIVER","FREE","LOYALTY_POINTS","BHD_AND_POINTS"],"tapSettlement":false,"rewardFulfillment":"CLUB_DESK","loyaltyCheckoutDiscount":false,"push":false}}
 ```
 
 These capability limitations matter: the existing Lovable Tap test checkout is not yet connected to tournament settlement or reward discounts. Do not manufacture a paid state, send `paid:true`, mark an ordinary cash booking paid after a Tap redirect, or call an invented Tap route. Keep the Tap source/functions intact and arrange a server-side verified adapter separately. Current staff cash actions record cash that was actually received; waivers are audited. Refund recording requires a real external refund reference and does not itself send money.
@@ -32,7 +32,9 @@ These capability limitations matter: the existing Lovable Tap test checkout is n
 | GET | `/tournaments/:eventId/standings` | Published group tables |
 | GET | `/tournaments/:eventId/matches` | Published fixtures/results |
 | GET | `/tournaments/:eventId/winners` | Published placements only |
-| POST | `/tournaments/:eventId/entries` | Authenticated captain creates a provisional team/hold or waitlist request |
+| POST | `/tournaments/:eventId/entries` | Authenticated player/captain creates a singles/doubles entry, hold or waitlist request |
+| POST | `/tournament-entries/:entryId/pay-points` | Customer authorizes and pays only their own loyalty-points share |
+| GET | `/me/tournament-prizes` | Own prize awards and fulfilment/correction statuses |
 | GET | `/me/tournament-entries` | Current customer's entries as captain or partner only |
 | POST | `/tournament-invitations/:entryId/respond` | Invited partner accepts or declines |
 | POST | `/waitlist-offers/:entryId/respond` | Captain accepts/declines a promoted waitlist offer |
@@ -51,7 +53,9 @@ Registration payload:
 }
 ```
 
-Both players must already have accounts in the same club. Unknown/ineligible partner lookup returns a generic registration error; the app must not expose a directory of customer contact details. The server infers the captain from the token. It snapshots roster display names and prevents either player from joining two active teams in the same category. A partner name typed into a form is not an accepted invitation.
+For doubles, both players must already have accounts in the same club. Unknown/ineligible partner lookup returns a generic registration error; the app must not expose a directory of customer contact details. The server infers the captain from the token. It snapshots roster display names and prevents either player from joining two active teams in the same category. A partner name typed into a form is not an accepted invitation.
+
+For singles (`playType:SINGLES`), omit `partnerEmail`; the token owner is the sole player, partnerId is null and partnerStatus is NOT_REQUIRED. The same three tournament formats apply. Singles is a club format, not standard federation doubles.
 
 Invitation / waitlist-offer response: `{"accept":true}` or `{"accept":false}`. Withdrawal: `{"reason":"Unable to attend"}`.
 
@@ -60,10 +64,10 @@ Entry fields include `id`, `categoryId`, `teamName`, `roster`, `captainId`, `par
 - `HELD`: invitation/approval/payment incomplete. Display the actual required action and deadline.
 - `WAITLIST`: no reserved team place; no payment request.
 - `OFFERED`: a place was promoted from the waitlist; the captain must explicitly accept before the hold expires.
-- `CONFIRMED`: partner accepted, eligibility approved and fee settled/waived/not required.
-- `EXPIRED` / `WITHDRAWN`: inactive entry. A paid withdrawal becomes `paymentStatus: REFUND_DUE` until a refund is recorded.
+- `CONFIRMED`: partner accepted (or singles), eligibility approved and all player fee shares settled/waived/not required.
+- `EXPIRED` / `WITHDRAWN`: inactive entry. Any paid points shares are returned to their original payers; received cash becomes `paymentStatus: REFUND_DUE` until staff record its external refund.
 
-Free categories confirm after partner acceptance and any required approval. Paid categories remain pending until an authorized staff cash/waiver action; Tap is not an alternative settlement path in this contract yet.
+Free categories confirm after partner acceptance (or immediately for singles) and any required approval. Fees are split across doubles players; each pays their own points share and staff record each BHD receipt. Both components for all players must be settled. Honorary/free passes waive the whole entry fee. Tap is not an alternative settlement path in this contract yet.
 
 Before `drawPublishedAt`, public bracket/roster collections are empty. Before `winnersPublishedAt`, public placements are empty. Do not derive/publish your own winners ahead of staff approval.
 
@@ -129,11 +133,11 @@ Committed entry/draw/schedule/winner/earning/redemption events create shared in-
 
 ## Delivery boundaries and testing
 
-This is the first implemented admin/API release. The earlier design brief also described extended options not shipped here: automatic schedule optimization, manual drag-and-drop draw placement, third-place playoffs, result certificates/media generation, split payments, partner replacement after entry, Tap settlement, automatic points-at-checkout discounts, wallet passes/NFC, push and granular per-action approval roles. Hide those controls until their capabilities and real endpoints exist. The current admin supports manual validated scheduling, fixed rosters, winner/runner-up (and full league placements), CSV entry export and printable charts/cards.
+This is the first implemented admin/API release. The earlier design brief also described extended options not shipped here: automatic schedule optimization, manual drag-and-drop draw placement, third-place playoffs, result certificates/media generation, partner replacement after entry, Tap settlement, automatic points-at-checkout discounts, wallet passes/NFC, push and granular per-action approval roles. Hide those controls until their capabilities and real endpoints exist. The current admin supports manual validated scheduling, fixed rosters, winner/runner-up (and full league placements), CSV entry export and printable charts/cards.
 
 Old Lovable tournament/points data has not been automatically migrated or deleted. Inventory/export it, map actual customer IDs, reconcile counts/balances and perform a deliberate demo cutover. Do not dual-write to a second ledger or bracket database. Keep the original live system separate.
 
-Run `npm run test:growth` for engine/permission tests. PostgreSQL integration runs when `GROWTH_TEST_DATABASE_URL` points to a fresh loopback-only `/padel_club_local` database with both standalone migrations applied. These integration tests insert fixtures; never point them at a populated user database. Run `npm run typecheck:growth -w padel-club-admin` and `npm run render:build` for the new UI. The repository-wide admin typecheck still has pre-existing errors in unrelated mappers/mock data/pages; the new growth page typecheck is separate and strict.
+Run `npm run test:growth` for engine/permission tests. PostgreSQL integration runs when `GROWTH_TEST_DATABASE_URL` points to a fresh loopback-only `/padel_club_local` database with all standalone migrations applied. These integration tests insert fixtures; never point them at a populated user database. Run `npm run typecheck:growth -w padel-club-admin` and `npm run render:build` for the new UI. The repository-wide admin typecheck still has pre-existing errors in unrelated mappers/mock data/pages; the new growth page typecheck is separate and strict.
 
 For Lovable: implement the customer screens from the earlier prompt against **this** implemented contract, check `/capabilities`, preserve Tap test source, and explicitly handle unsupported payment/checkout features. Use the existing customer authentication session and a single API client. Rebuild the APK after integrating.
 
@@ -161,3 +165,49 @@ The additive `20261230160000_tournament_levels` migration creates club-scoped sk
 All generation produces an unpublished draft. Reset an unpublished draw to change pairings. Published draws remain locked, including after results. Generation validates membership inside the club transaction and audits the chosen mode, placements and level snapshots. The admin graph renders actual `nextMatchId` / `nextSlot` links, scores, byes, winner state, zoom, team highlighting, list view and a printable match list. It never generates a second bracket in the browser.
 
 Level reference researched: [Playtomic's published 0–7 scale](https://playerhelp.playtomic.com/hc/en-gb/articles/19831827459345-The-Playtomic-Levels-ups-downs). This application does not use the Playtomic ranking algorithm or synchronize its ratings.
+
+
+## Creation options, split fees and placement prizes (30 December 2026)
+
+This section extends the earlier 0–7-only and doubles-only contract. The initial admin creation form now includes event details plus the first category, submitted atomically as `initialCategory` in `POST /api/admin/v1/tournaments`. Existing category creation/edit endpoints accept the same category fields; eligibility, fees and prizes freeze after the first entry. More categories can be added later.
+
+### Category fields
+
+- `playType`: `SINGLES` or `DOUBLES` (default). Singles has exactly one registered customer, doubles two.
+- `format`: `KNOCKOUT`, `ROUND_ROBIN` or `GROUP_KNOCKOUT` for either play type.
+- `entryMode`: `FREE`, `BHD`, `POINTS` or `MIXED`. Always send `entryFeeFils` and `entryPoints` as integers. Free requires both zero; BHD requires money only; points requires points only; mixed requires both positive. Amounts are **totals per entry**, not amounts per player.
+- New doubles fees split evenly into separate player shares. Indivisible fils/points go to the captain: BHD 1.001 plus 201 points gives the captain 501 fils/101 points and the partner 500 fils/100 points. A singles player pays the entire fee. No player pays another player's points share.
+- `allowedLevelCodes`: array of club grades from `D, D+, C-, C, C+, B-, B, B+, A-, A, A+, S`. Every player must hold an allowed assessment. Alternatively use existing `minLevel`/`maxLevel`; do not combine letter eligibility with numeric bounds. Empty codes and null numeric bounds mean open.
+- Staff assessments add nullable `levelCode`; numeric `level` remains independent. Omitted assessment fields retain their existing value. `GET /me/padel-level` returns both plus `letterScale`. S is a club-defined elite label, not a universal international ranking. Sources: [World Padel Academy divisions](https://worldpadelacademy.com/academy/adult-academy/) and [another organiser's differing ladder](https://kontracamps.com/padel/padel-skill-levels/). No numeric/letter conversion is implied.
+- Level seeding uses one common assessment scale across all entries. Letter seeding uses the club order listed above, with higher entries seeded first; doubles strength is the average of the two ordinal positions. If a letter eligibility policy is selected, letter strength is used. Open categories prefer numeric ratings when everyone has one, otherwise require all players to have letter grades.
+
+### Fee settlement and passes
+
+Own entry responses now include `pointsCost`, `pointsPaid`, `pointsRefunded`, `cashPaidFils`, `paymentSplit` and `payments:[{id,userId,amountFils,pointsCost,cashPaidFils,pointsPaid,pointsRefunded,paymentReference}]`. The entry-level amounts are totals; the payment rows are each player's shares. Waitlisted entries must not request payment. Partners must accept and eligibility be approved before payments.
+
+Customer `POST /tournament-entries/{entryId}/pay-points` with `{ "acceptedPointsPayment": true }` uses the authenticated customer's own share. It requires an active loyalty account/card and enough points; balance, journal and entry state commit in one club transaction. Retries do not charge twice. Entry fee spending does not reduce tier qualification. Only confirmed entries enter draws.
+
+Staff `POST /api/admin/v1/tournaments/entries/{entryId}/actions`:
+- `CASH_RECEIVED`, `payerUserId`, receipt `reference`, `reason`: records exactly that player's outstanding cash share. It cannot settle points. For doubles select a payer explicitly.
+- `PAY_POINTS`, `payerUserId`, `pointsConsentRecorded:true`, `reason`: records the selected player's authorization and deducts their own share. No cross-player funding.
+- `WAIVE`, `reason`: fee waiver before any payment. Sets FREE_PASS. If any component is already paid, withdraw/refund and re-register rather than disguising received payments as a waiver.
+
+Staff registration adds `entryType:REGULAR|HONORARY|FREE_PASS` and `waiverReason`. Non-regular entries require an audited reason and waive both fee components. They occupy normal capacity, obey eligibility/consent/approval requirements and compete normally; they do not automatically receive byes. Customers cannot self-issue passes.
+
+Withdrawal, hold expiry and event cancellation return each paid points share once to its original payer. Received BHD remains due for an external staff-recorded refund. Historical entries retain `paymentSplit:LEGACY_CAPTAIN` and their original whole-entry captain payer; the upgrade does not reinterpret existing receipts as split payments.
+
+### Structured prizes
+
+Category `prizeDefinitions` accepts up to 20 definitions:
+`{ key?:UUID, position, type, title, quantity, allocation, valueFils, points, minutes, terms }`.
+- Types: `RACKET`, `BALLS`, `COURT_TIME`, `CASH`, `POINTS`.
+- Quantity multiplies the item/value/points/minutes. `allocation:PER_PLAYER` awards that amount to each winner; `PER_ENTRY` awards it once to the winning entry. Per-entry points divide across players, with the remainder assigned to the captain.
+- Knockout formats support positions 1/2; round robin supports league placements. Several prize types may share a position. Keys are assigned by the server when omitted.
+- `CASH` requires positive `valueFils`, `POINTS` positive `points`, and `COURT_TIME` positive `minutes`. Non-applicable values are ignored by fulfilment; the UI sends zero for them.
+- Winner publication creates an immutable award snapshot for each eligible placing. Points prizes credit active enrolled recipients once when loyalty is enabled; otherwise the award stays PENDING for staff to retry after enrollment/activation. Prize points do not qualify for membership tiers. Optional campaign bonuses are additional, independent awards.
+- Physical, BHD and court prizes stay PENDING. Staff `POST /api/admin/v1/tournaments/prizes/{awardId}/fulfill` uses `{action:"FULFILL",categoryVersion,reason,reference}`. Handover/payout references are mandatory; this route records fulfilment and does not transfer money or update equipment stock.
+- Court-time fulfilment requires comma/whitespace-separated actual booking IDs belonging to winning recipients, in the same club, confirmed/completed and covering the awarded minutes. Availability, zeroing/discounting the booking and any refunds are handled through the normal club booking/payment process. The prize action does not bypass conflicts or create a free booking automatically.
+- Corrected results or cancelled events reverse points prizes with journal entries. Unfulfilled prizes become REVOKED; handed-over physical/cash/court prizes become RECOVERY_REQUIRED. Staff record actual recovery with the same route and `{action:"RECOVER",categoryVersion,reason,reference}`, moving to RECOVERED. This does not pretend to recover cash/items automatically.
+- Customer `GET /me/tournament-prizes` returns own snapshots/statuses without staff reasons, payout references or fulfiller IDs. Public event detail contains prize definitions; public placements stay hidden until winner publication, and private award records are excluded.
+
+Capabilities add `singles`, `letterLevels`, `splitEntryPayments`, `tournamentPointsPayment` and `structuredPrizes`. Existing `tapSettlement:false`, `loyaltyCheckoutDiscount:false` and `push:false` remain accurate.

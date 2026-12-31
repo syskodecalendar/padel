@@ -94,6 +94,11 @@ else {
     const{event,category}=await eventAndCategory();const key=randomUUID(),body={categoryId:category.id,teamName:'Mobile team',partnerEmail:users[1].email,acceptedTerms:true};
     const created=(await customer(users[0],'post',`/tournaments/${event.id}/entries`,body,key).expect(201)).body.data;assert.equal(created.status,'HELD');assert.equal(created.partnerStatus,'INVITED');
     assert.equal((await customer(users[0],'post',`/tournaments/${event.id}/entries`,body,key).expect(201)).body.data.id,created.id);
+    // Simulate a persisted pre-upgrade request hash: no new default pass fields.
+    const {requestHash}=await import('../src/services/growth/common.js');
+    const legacyHash=requestHash({categoryId:category.id,teamName:body.teamName,partnerEmail:body.partnerEmail,acceptedTerms:true,notes:'',captainId:users[0].id,staff:false});
+    await prisma.tournamentEntry.update({where:{id:created.id},data:{requestHash:legacyHash}});
+    assert.equal((await customer(users[0],'post',`/tournaments/${event.id}/entries`,body,key).expect(201)).body.data.id,created.id);
     await customer(users[0],'post',`/tournaments/${event.id}/entries`,{...body,teamName:'Changed'},key).expect(409);
     await customer(users[0],'post',`/tournaments/${event.id}/entries`,body,randomUUID()).expect(409);
     await customer(users[2],'post',`/tournament-invitations/${created.id}/respond`,{accept:true}).expect(404);
@@ -285,6 +290,124 @@ else {
     c=(await detail(event.id)).categories[0];await staff('post',`/tournaments/categories/${c.id}/draw`,{version:c.version,mode:'LEVEL'}).expect(200);
     c=(await detail(event.id)).categories[0];assert.equal(c.matches.length,2);
     const memberships=c.matches.map(m=>[m.teamAId,m.teamBId]);assert.ok(memberships.some(pair=>pair.includes(teams[3].id)&&pair.includes(teams[0].id)));
+  });
+
+  async function pointBalance(u){return(await customer(u,'get','/loyalty/me').expect(200)).body.data.availablePoints;}
+  async function preparePoints(u){
+    if(!await prisma.loyaltyAccount.findUnique({where:{clubId_userId:{clubId:club.id,userId:u.id}}}))await customer(u,'post','/loyalty/enroll',{acceptedTerms:true}).expect(201);
+    await staff('post',`/loyalty/accounts/${u.id}/adjust`,{points:1000,reason:'Tournament fee test setup'}).set('X-Idempotency-Key',randomUUID()).expect(200);
+  }
+  test('creation can atomically include singles, format, fee policy, grades and structured prizes',async()=>{
+    const before=await prisma.tournamentEvent.count({where:{clubId:club.id}});
+    const body={title:'All settings at creation',venue:'Test venue',startsAt:future.toISOString(),endsAt:later.toISOString(),registrationOpensAt:new Date(Date.now()-86400000).toISOString(),registrationClosesAt:new Date(Date.now()+5*86400000).toISOString(),rules:'Published club format rules',refundPolicy:'Contact staff for refunds',initialCategory:{name:'Singles C',playType:'SINGLES',format:'ROUND_ROBIN',capacity:8,entryMode:'POINTS',entryPoints:100,entryFeeFils:0,allowedLevelCodes:['C','C+'],prizeDefinitions:[{position:1,type:'RACKET',title:'Champion racket',quantity:1,allocation:'PER_PLAYER'}]}};
+    const e=(await staff('post','/tournaments',body).expect(201)).body.data;
+    const c=(await detail(e.id)).categories[0];assert.equal(c.playType,'SINGLES');assert.equal(c.entryMode,'POINTS');assert.equal(c.prizeDefinitions[0].type,'RACKET');assert.ok(c.prizeDefinitions[0].key);
+    await staff('post','/tournaments',{...body,initialCategory:{...body.initialCategory,entryMode:'FREE'}}).expect(400);
+    assert.equal(await prisma.tournamentEvent.count({where:{clubId:club.id}}),before+1);
+  });
+  test('singles supports knockout, round robin and groups without partner invitations or null-user awards',async()=>{
+    for(const format of ['KNOCKOUT','ROUND_ROBIN','GROUP_KNOCKOUT']){
+      const{event,category}=await eventAndCategory(format,{playType:'SINGLES',capacity:8,groupCount:2,qualifiersPerGroup:1});
+      for(const u of users.slice(24,format==='GROUP_KNOCKOUT'?28:27)){
+        const entry=(await customer(u,'post',`/tournaments/${event.id}/entries`,{categoryId:category.id,teamName:u.fullName,acceptedTerms:true},randomUUID()).expect(201)).body.data;
+        assert.equal(entry.partnerId,null);assert.equal(entry.partnerStatus,'NOT_REQUIRED');assert.equal(entry.roster.length,1);assert.equal(entry.payments.length,1);assert.equal(entry.status,'CONFIRMED');
+      }
+      await customer(users[28],'post',`/tournaments/${event.id}/entries`,{categoryId:category.id,teamName:'Invalid partner in singles',acceptedTerms:true,partnerEmail:users[29].email},randomUUID()).expect(400);
+      await publishDraw(event);let c=await finishMatches(event);assert.equal(c.status,'COMPLETED');
+      await staff('post',`/tournaments/categories/${c.id}/actions`,{action:'PUBLISH_WINNERS',version:c.version}).expect(200);
+    }
+  });
+  test('letter eligibility requires a real letter assessment and stays separate from numeric ratings',async()=>{
+    for(const [u,levelCode]of [[users[24],'C'],[users[25],'C+']])await staff('put',`/tournaments/players/${u.id}/level`,{level:null,levelCode,version:0,reason:'Coach letter category assessment'}).expect(200);
+    const{event,category}=await eventAndCategory('KNOCKOUT',{playType:'SINGLES',allowedLevelCodes:['C','C+']});
+    await customer(users[26],'post',`/tournaments/${event.id}/entries`,{categoryId:category.id,teamName:'Unassessed letter',acceptedTerms:true},randomUUID()).expect(400);
+    for(const u of users.slice(24,26))await customer(u,'post',`/tournaments/${event.id}/entries`,{categoryId:category.id,teamName:u.fullName,acceptedTerms:true},randomUUID()).expect(201);
+    const c=(await detail(event.id)).categories[0];await staff('post',`/tournaments/categories/${c.id}/draw`,{version:c.version,mode:'LEVEL'}).expect(200);
+    const profile=(await customer(users[24],'get','/me/padel-level').expect(200)).body.data;assert.equal(profile.level,null);assert.equal(profile.levelCode,'C');
+  });
+  test('each doubles player pays their own exact mixed fee share; retries never charge twice',async()=>{
+    const captain=users[26],partner=users[27];for(const u of [captain,partner])await preparePoints(u);
+    const before=await Promise.all([pointBalance(captain),pointBalance(partner)]);
+    const{event,category}=await eventAndCategory('KNOCKOUT',{entryMode:'MIXED',entryFeeFils:1001,entryPoints:201});
+    const entry=(await customer(captain,'post',`/tournaments/${event.id}/entries`,{categoryId:category.id,teamName:'Split fee doubles',partnerEmail:partner.email,acceptedTerms:true},randomUUID()).expect(201)).body.data;
+    assert.deepEqual([captain,partner].map(u=>entry.payments.find(p=>p.userId===u.id)).map(p=>[p.amountFils,p.pointsCost]),[[501,101],[500,100]]);
+    await customer(captain,'post',`/tournament-entries/${entry.id}/pay-points`,{acceptedPointsPayment:true}).expect(409);
+    await customer(partner,'post',`/tournament-invitations/${entry.id}/respond`,{accept:true}).expect(200);
+    await customer(users[28],'post',`/tournament-entries/${entry.id}/pay-points`,{acceptedPointsPayment:true}).expect(404);
+    await customer(captain,'post',`/tournament-entries/${entry.id}/pay-points`,{acceptedPointsPayment:false}).expect(400);
+    const results=await Promise.all([customer(captain,'post',`/tournament-entries/${entry.id}/pay-points`,{acceptedPointsPayment:true}),customer(captain,'post',`/tournament-entries/${entry.id}/pay-points`,{acceptedPointsPayment:true})]);assert.deepEqual(results.map(r=>r.status),[200,200]);assert.equal(await pointBalance(captain),before[0]-101);assert.equal(await pointBalance(partner),before[1]);
+    await staff('post',`/tournaments/entries/${entry.id}/actions`,{action:'CASH_RECEIVED',reason:'Missing payer test'}).expect(400);
+    await staff('post',`/tournaments/entries/${entry.id}/actions`,{action:'CASH_RECEIVED',payerUserId:captain.id,reference:'Receipt C',reason:'Captain paid own cash share'}).expect(200);
+    await staff('post',`/tournaments/entries/${entry.id}/actions`,{action:'CASH_RECEIVED',payerUserId:partner.id,reference:'Receipt P',reason:'Partner paid own cash share'}).expect(200);
+    let current=(await detail(event.id)).categories[0].entries[0];assert.equal(current.status,'HELD');
+    await staff('post',`/tournaments/entries/${entry.id}/actions`,{action:'PAY_POINTS',payerUserId:partner.id,reason:'Missing authorization test'}).expect(400);
+    current=(await customer(partner,'post',`/tournament-entries/${entry.id}/pay-points`,{acceptedPointsPayment:true}).expect(200)).body.data;assert.equal(current.status,'CONFIRMED');assert.equal(current.pointsPaid,201);assert.equal(current.cashPaidFils,1001);assert.equal(await pointBalance(partner),before[1]-100);
+    await customer(captain,'post',`/tournament-entries/${entry.id}/withdraw`,{reason:'Customer withdrawal test'}).expect(200);
+    assert.deepEqual(await Promise.all([pointBalance(captain),pointBalance(partner)]),before);
+    current=(await detail(event.id)).categories[0].entries[0];assert.equal(current.paymentStatus,'REFUND_DUE');assert.equal(current.pointsRefunded,201);
+    await staff('post',`/tournaments/entries/${entry.id}/actions`,{action:'REFUND_RECORDED',reference:'Both cash shares refunded',reason:'Returned cash to both players'}).expect(200);
+  });
+  test('honorary/free passes waive fees without byes or bypassing registration checks',async()=>{
+    const{event,category}=await eventAndCategory('KNOCKOUT',{entryMode:'MIXED',entryFeeFils:2000,entryPoints:200,capacity:2});
+    const base={categoryId:category.id,teamName:'Invalid honorary request',partnerEmail:users[25].email,acceptedTerms:true,entryType:'HONORARY',waiverReason:'Guest of club'};
+    await customer(users[24],'post',`/tournaments/${event.id}/entries`,base,randomUUID()).expect(403);
+    await staff('post','/tournaments/entries',{...base,captainId:users[24].id,partnerConsentRecorded:true,notes:'Both accepted club rules',waiverReason:''}).set('X-Idempotency-Key',randomUUID()).expect(400);
+    const honorary=await addTeam(category,12,{entryType:'HONORARY',waiverReason:'Honorary invited pair'}),pass=await addTeam(category,13,{entryType:'FREE_PASS',waiverReason:'Sponsor invitation'});
+    assert.equal(honorary.paymentStatus,'WAIVED');assert.equal(pass.paymentStatus,'WAIVED');assert.equal(honorary.status,'CONFIRMED');
+    await customer(users[24],'post',`/tournament-entries/${honorary.id}/pay-points`,{acceptedPointsPayment:true}).expect(409);
+    await publishDraw(event);const c=(await detail(event.id)).categories[0];assert.equal(c.matches.length,1);assert.ok(!c.matches.some(m=>m.outcome==='BYE'));
+    assert.equal(await prisma.loyaltyLedger.count({where:{reference:honorary.id,kind:'TOURNAMENT_ENTRY'}}),0);
+  });
+  test('expiry refunds each paid points share once and insufficient funds cannot partially settle',async()=>{
+    const u=users[28],partner=users[29];for(const player of [u,partner])await preparePoints(player);
+    const{event,category}=await eventAndCategory('KNOCKOUT',{entryMode:'POINTS',entryFeeFils:0,entryPoints:200});
+    const entry=await addTeam(category,14),before=await pointBalance(u);
+    await customer(u,'post',`/tournament-entries/${entry.id}/pay-points`,{acceptedPointsPayment:true}).expect(200);
+    await prisma.tournamentEntry.update({where:{id:entry.id},data:{holdExpiresAt:new Date(Date.now()-1000)}});
+    let c=(await detail(event.id)).categories[0];await staff('post',`/tournaments/categories/${c.id}/draw`,{version:c.version}).expect(409);
+    // A failing draw rolls back the expiry sweep; a successful subsequent registration commits it.
+    await addTeam(category,16);assert.equal(await pointBalance(u),before);
+    await addTeam(category,17);assert.equal(await pointBalance(u),before);
+    assert.equal(await prisma.loyaltyLedger.count({where:{reference:entry.id,kind:'RETURNED'}}),1);
+    const other=await eventAndCategory('KNOCKOUT',{playType:'SINGLES',entryMode:'POINTS',entryFeeFils:0,entryPoints:100000});
+    const single=(await customer(u,'post',`/tournaments/${other.event.id}/entries`,{categoryId:other.category.id,teamName:'Insufficient points',acceptedTerms:true},randomUUID()).expect(201)).body.data;
+    await customer(u,'post',`/tournament-entries/${single.id}/pay-points`,{acceptedPointsPayment:true}).expect(409);assert.equal(await pointBalance(u),before);assert.equal((await detail(other.event.id)).categories[0].entries[0].pointsPaid,0);
+  });
+  test('structured prizes issue once, split points correctly, and reverse on corrected results',async()=>{
+    for(const u of users.slice(24,28))await preparePoints(u);
+    const {event,category}=await eventAndCategory('KNOCKOUT',{capacity:2,prizeDefinitions:[{position:1,type:'POINTS',title:'Champion points',points:101,quantity:1,allocation:'PER_ENTRY'},{position:1,type:'RACKET',title:'Winner rackets',quantity:1,allocation:'PER_PLAYER'},{position:2,type:'CASH',title:'Runner up cash',valueFils:10000,quantity:1,allocation:'PER_ENTRY'}]});
+    await addTeam(category,12);await addTeam(category,13);await publishDraw(event);let c=await finishMatches(event);
+    assert.equal(c.prizeAwards.length,0);await staff('post',`/tournaments/categories/${c.id}/actions`,{action:'PUBLISH_WINNERS',version:c.version}).expect(200);c=(await detail(event.id)).categories[0];assert.equal(c.prizeAwards.length,3);
+    const points=c.prizeAwards.find(p=>p.snapshot.type==='POINTS');assert.equal(points.status,'FULFILLED');assert.deepEqual(points.snapshot.recipients.map(r=>r.points),[51,50]);
+    const rows=await prisma.loyaltyLedger.findMany({where:{reference:`prize:${points.id}`,kind:'PRIZE'}});assert.deepEqual(rows.map(r=>r.points).sort(),[50,51]);assert.ok(rows.every(r=>r.qualifyingPoints===0));
+    await staff('post',`/tournaments/categories/${c.id}/actions`,{action:'PUBLISH_WINNERS',version:c.version}).expect(409);assert.equal(await prisma.tournamentPrizeAward.count({where:{categoryId:c.id}}),3);
+    const racket=c.prizeAwards.find(p=>p.snapshot.type==='RACKET');await staff('post',`/tournaments/prizes/${racket.id}/fulfill`,{categoryVersion:c.version,reason:'Handed over to both winners'}).expect(400);
+    await staff('post',`/tournaments/prizes/${racket.id}/fulfill`,{categoryVersion:c.version,reference:'Signed handover 01',reason:'Handed over to both winners'}).expect(200);
+    await staff('post',`/tournaments/prizes/${racket.id}/fulfill`,{categoryVersion:c.version,reference:'Signed handover 01',reason:'Idempotent handover retry'}).expect(200);
+    const final=c.matches[0];await staff('post',`/tournaments/matches/${final.id}/reopen`,{version:final.version,reason:'Official score correction'}).expect(200);c=(await detail(event.id)).categories[0];assert.equal(c.prizeAwards.find(p=>p.id===racket.id).status,'RECOVERY_REQUIRED');assert.equal(c.prizeAwards.find(p=>p.id===points.id).status,'REVOKED');
+    assert.equal(await prisma.loyaltyLedger.count({where:{kind:'REVERSED',reference:`prize:${points.id}`}}),2);
+    await staff('post',`/tournaments/prizes/${racket.id}/fulfill`,{action:'RECOVER',categoryVersion:c.version,reference:'Recovery receipt 01',reason:'Recovered both rackets'}).expect(200);
+    assert.equal((await detail(event.id)).categories[0].prizeAwards.find(p=>p.id===racket.id).status,'RECOVERED');
+    assert.ok((await customer(users[24],'get','/me/tournament-prizes').expect(200)).body.data.length>0);
+  });
+
+  test('pending points prizes can be fulfilled after enrollment; court prizes require valid winner bookings',async()=>{
+    const u=users[30],v=users[31];
+    const {event,category}=await eventAndCategory('KNOCKOUT',{playType:'SINGLES',capacity:2,prizeDefinitions:[{position:1,type:'POINTS',title:'Club champion points',points:150,allocation:'PER_PLAYER'},{position:1,type:'COURT_TIME',title:'Champion court hour',minutes:60,allocation:'PER_ENTRY'},{position:2,type:'CASH',title:'Runner-up cash prize',valueFils:5000,allocation:'PER_ENTRY'}]});
+    for(const player of [u,v])await customer(player,'post',`/tournaments/${event.id}/entries`,{categoryId:category.id,teamName:player.fullName,acceptedTerms:true},randomUUID()).expect(201);
+    await publishDraw(event);let c=await finishMatches(event);await staff('post',`/tournaments/categories/${c.id}/actions`,{action:'PUBLISH_WINNERS',version:c.version}).expect(200);c=(await detail(event.id)).categories[0];
+    const award=c.prizeAwards.find(p=>p.snapshot.type==='POINTS'),courtPrize=c.prizeAwards.find(p=>p.snapshot.type==='COURT_TIME'),cash=c.prizeAwards.find(p=>p.snapshot.type==='CASH');assert.equal(award.status,'PENDING');
+    await staff('post',`/tournaments/prizes/${award.id}/fulfill`,{categoryVersion:c.version,reason:'Winner has not enrolled yet'}).expect(400);
+    const winner=c.entries.find(e=>e.id===award.entryId),player=users.find(p=>p.id===winner.captainId);await customer(player,'post','/loyalty/enroll',{acceptedTerms:true}).expect(201);const before=await pointBalance(player);
+    await staff('post',`/tournaments/prizes/${award.id}/fulfill`,{categoryVersion:c.version,reason:'Winner enrolled; issue points'}).expect(200);await staff('post',`/tournaments/prizes/${award.id}/fulfill`,{categoryVersion:c.version,reason:'Safe issue retry'}).expect(200);assert.equal(await pointBalance(player),before+150);
+    await staff('post',`/tournaments/prizes/${courtPrize.id}/fulfill`,{categoryVersion:c.version,reason:'Invalid booking must be rejected',reference:'missing-booking'}).expect(400);
+    const start=new Date(Date.now()+40*86400000),end=new Date(start.getTime()+60*60000);
+    const booking=await prisma.booking.create({data:{id:`BK-PRIZE-${randomUUID()}`,clubId:club.id,courtId:courts[0].id,userId:player.id,startTime:start,endTime:end,durationMinutes:60,totalAmount:0,totalMinor:0n,currencyCode:'BHD',status:'CONFIRMED',paymentStatus:'CONFIRMED'}});
+    await staff('post',`/tournaments/prizes/${courtPrize.id}/fulfill`,{categoryVersion:c.version,reason:'Winner court time booked and waived',reference:booking.id}).expect(200);
+    await staff('post',`/tournaments/prizes/${cash.id}/fulfill`,{categoryVersion:c.version,reason:'Cash payout recorded',reference:'Signed cash receipt'}).expect(200);
+    const own=(await customer(player,'get','/me/tournament-prizes').expect(200)).body.data;assert.ok(own.some(p=>p.id===award.id));assert.ok(own.every(p=>!('reason' in p)&&!('reference' in p)));
+    const current=await detail(event.id);await staff('post',`/tournaments/${event.id}/actions`,{action:'CANCEL',version:current.version,reason:'Event cancelled after publication test'}).expect(200);
+    assert.equal(await pointBalance(player),before);c=(await detail(event.id)).categories[0];assert.equal(c.prizeAwards.find(p=>p.id===courtPrize.id).status,'RECOVERY_REQUIRED');assert.equal(c.prizeAwards.find(p=>p.id===cash.id).status,'RECOVERY_REQUIRED');
   });
 
 }

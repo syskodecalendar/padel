@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { drawPlan, knockoutPlan, qualifierKnockoutPlan, roundRobinPlan, seedPositions, standings, validateScore, teamLevel, DEFAULT_SCORE_RULES } from '../src/services/growth/tournamentEngine.js';
 import { checkCategoryLevels, levelSchema } from '../src/services/growth/playerLevels.js';
+import { categorySchema } from '../src/services/growth/tournamentService.js';
+import { prizeRecipients } from '../src/services/growth/tournamentPrizes.js';
 import { decodeAdminPermissions } from '../src/utils/adminPermissionCodec.js';
 
 const entries=n=>Array.from({length:n},(_,i)=>({id:`team-${i+1}`,teamName:`Team ${i+1}`}));
@@ -27,7 +29,7 @@ test('level seeding spreads stronger pairs and keeps explicit staff seeds',()=>{
   const plan=drawPlan({format:'KNOCKOUT'},teams,true,{mode:'LEVEL'});
   assert.deepEqual(plan.matches.filter(m=>m.round===1).map(m=>[m.teamAId,m.teamBId]),[['team-8','team-1'],['team-5','team-4'],['team-7','team-2'],['team-6','team-3']]);
   teams[0].seed=1;assert.equal(drawPlan({format:'KNOCKOUT'},teams,true,{mode:'LEVEL'}).matches[0].teamAId,'team-1');
-  teams[1].roster[0].level=null;assert.equal(teamLevel(teams[1]),null);assert.throws(()=>drawPlan({format:'KNOCKOUT'},teams,true,{mode:'LEVEL'}),/Assess both/);
+  teams[1].roster[0].level=null;assert.equal(teamLevel(teams[1]),null);assert.throws(()=>drawPlan({format:'KNOCKOUT'},teams,true,{mode:'LEVEL'}),/Assess every/);
 });
 test('club levels accept zero, reject invalid values and require both players within category range',()=>{
   for(const level of [0,3.25,7,null])assert.equal(levelSchema.parse({level,version:0,reason:'Club assessment'}).level,level);
@@ -81,4 +83,24 @@ test('growth permissions are explicit; existing owner gains new sections without
   assert.deepEqual(decodeAdminPermissions({pages:['tournaments','loyalty'],roleLabel:'Staff'}).pages,['tournaments','loyalty']);
   const owner=decodeAdminPermissions({pages:['dashboard'],roleLabel:'Owner'});assert.ok(owner.pages.includes('tournaments'));assert.ok(owner.pages.includes('loyalty'));
   assert.ok(!decodeAdminPermissions({pages:['bookings'],roleLabel:'Staff'}).pages.includes('loyalty'));
+});
+
+test('category creation validates singles, entry fee modes, grade restrictions and prize positions',()=>{
+  const base={name:'Club open',format:'KNOCKOUT',capacity:8,entryFeeFils:0};
+  for(const extra of [{playType:'SINGLES',entryMode:'FREE'},{entryMode:'BHD',entryFeeFils:1000},{entryMode:'POINTS',entryPoints:100},{entryMode:'MIXED',entryFeeFils:1000,entryPoints:100}])assert.ok(categorySchema.safeParse({...base,...extra}).success);
+  for(const extra of [{entryMode:'FREE',entryFeeFils:1},{entryMode:'POINTS',entryPoints:0},{entryMode:'BHD'},{entryMode:'MIXED',entryFeeFils:1000},{allowedLevelCodes:['C','C']},{allowedLevelCodes:['Z']},{allowedLevelCodes:['C'],minLevel:2},{prizeDefinitions:[{position:3,type:'RACKET',title:'Unsupported third place'}]}])assert.equal(categorySchema.safeParse({...base,...extra}).success,false);
+});
+test('letter-grade seeding and single-player numeric seeding retain independent scales',()=>{
+  const teams=['D','C','A','S'].map((levelCode,i)=>({id:`letter-${i}`,roster:[{level:null,levelCode}]}));
+  const plan=drawPlan({format:'KNOCKOUT',allowedLevelCodes:['D','C','A','S']},teams,true,{mode:'LEVEL'});
+  assert.deepEqual(plan.matches.filter(m=>m.round===1).map(m=>[m.teamAId,m.teamBId]),[['letter-3','letter-0'],['letter-2','letter-1']]);
+  checkCategoryLevels({allowedLevelCodes:['C','C+']},[{name:'Club player',levelCode:'C'}]);
+  assert.throws(()=>checkCategoryLevels({allowedLevelCodes:['C']},[{name:'Club player',level:3,levelCode:null}]));
+  assert.equal(teamLevel({roster:[{level:3.25}]}),3.25);
+});
+test('placement points split exactly per entry or award the configured amount per player',()=>{
+  const entry={captainId:'captain',partnerId:'partner'},prize={type:'POINTS',points:101,quantity:1,allocation:'PER_ENTRY'};
+  assert.deepEqual(prizeRecipients(prize,entry),[{userId:'captain',points:51},{userId:'partner',points:50}]);
+  assert.deepEqual(prizeRecipients({...prize,allocation:'PER_PLAYER'},entry).map(r=>r.points),[101,101]);
+  assert.deepEqual(prizeRecipients(prize,{...entry,partnerId:null}),[{userId:'captain',points:101}]);
 });

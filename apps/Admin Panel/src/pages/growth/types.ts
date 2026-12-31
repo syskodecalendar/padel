@@ -1,13 +1,16 @@
 export interface Page<T> { data: T[]; meta: { nextCursor: string | null } }
 export interface Data<T> { data: T }
-export interface Customer { id: string; fullName: string; email: string; playerLevel?: {level:number|null;version:number;assessedAt:string|null} }
+export interface Customer { id: string; fullName: string; email: string; playerLevel?: {level:number|null;levelCode?:string|null;version:number;assessedAt:string|null} }
 export interface Options { customers: Customer[]; courts: {id: string; name: string}[] }
 export interface Entry {
-  id: string; categoryId: string; captainId: string; partnerId: string; teamName: string;
-  roster: {id: string; name: string; level?:number|null}[]; partnerStatus: string; approvalStatus: string;
-  status: string; paymentStatus: string; amountFils: number; seed: number | null;
+  id: string; categoryId: string; captainId: string; partnerId: string|null; teamName: string;
+  roster: {id: string; name: string; level?:number|null;levelCode?:string|null}[]; partnerStatus: string; approvalStatus: string;
+  status: string; paymentStatus: string; amountFils: number; pointsCost:number;pointsPaid:number;pointsRefunded:number;cashPaidFils:number;entryType:string;paymentSplit:string;payments:EntryShare[];seed: number | null;
   holdExpiresAt: string | null; checkedInAt: string | null; createdAt: string;
 }
+export interface EntryShare {id:string;userId:string;amountFils:number;pointsCost:number;cashPaidFils:number;pointsPaid:number;pointsRefunded:number}
+export interface PrizeDefinition {key:string;position:number;type:'RACKET'|'BALLS'|'COURT_TIME'|'CASH'|'POINTS';title:string;quantity:number;allocation:'PER_ENTRY'|'PER_PLAYER';valueFils:number;points:number;minutes:number;terms:string}
+export interface PrizeAward {id:string;entryId:string;status:string;reference:string;snapshot:PrizeDefinition&{teamName:string};fulfilledAt:string|null}
 export interface Match {
   id: string; stage: string; group: string | null; round: number; position: number;
   teamAId: string | null; teamBId: string | null; winnerId: string | null;
@@ -20,7 +23,7 @@ export interface Standing {
   gamesFor: number; gamesAgainst: number; setDifference: number; gameDifference: number; unresolvedTie: boolean;
 }
 export interface Category {
-  id: string; eventId: string; name: string; format: string; capacity: number; entryFeeFils: number;
+  id: string; eventId: string; name: string; format: string; playType:string;entryMode:string;entryPoints:number;allowedLevelCodes:string[];prizeDefinitions:PrizeDefinition[];prizeAwards:PrizeAward[];capacity: number; entryFeeFils: number;
   eligibility: string; minLevel:number|null; maxLevel:number|null; approvalRequired: boolean; waitlistEnabled: boolean; holdMinutes: number;
   groupCount: number; qualifiersPerGroup: number; minRestMinutes: number; version: number; status: string;
   scoreRules: {bestOf: number; gamesPerSet: number; finalSetMatchTiebreak: boolean; goldenPoint: boolean};

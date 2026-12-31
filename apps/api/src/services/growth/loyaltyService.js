@@ -235,12 +235,50 @@ export async function tournamentAwards(tx,clubId,category) {
   const campaigns=await tx.loyaltyCampaign.findMany({where:{clubId,isActive:true,type:{in:['TOURNAMENT_WIN','TOURNAMENT_PARTICIPATION']},startsAt:{lte:new Date()},endsAt:{gt:new Date()}}});
   for(const entry of category.entries.filter(e=>e.status==='CONFIRMED'))for(const type of ['TOURNAMENT_PARTICIPATION',...(category.placements[0]?.entryId===entry.id?['TOURNAMENT_WIN']:[])]){
     const campaign=bestBonus(campaigns.filter(c=>c.type===type));if(!campaign)continue;
-    for(const userId of [entry.captainId,entry.partnerId]){const account=await tx.loyaltyAccount.findUnique({where:{clubId_userId:{clubId,userId}}});if(account?.status==='ACTIVE')await credit(tx,account,{points:campaign.bonusPoints,kind:'BONUS',sourceKey:`tournament:${category.id}:${category.version}:${type}`,reference:`tournament:${category.id}`,reason:`${category.name} — ${type==='TOURNAMENT_WIN'?'winner':'participation'} bonus`,metadata:{campaignId:campaign.id,categoryVersion:category.version}},p.rules);}
+    for(const userId of [entry.captainId,entry.partnerId].filter(Boolean)){const account=await tx.loyaltyAccount.findUnique({where:{clubId_userId:{clubId,userId}}});if(account?.status==='ACTIVE')await credit(tx,account,{points:campaign.bonusPoints,kind:'BONUS',sourceKey:`tournament:${category.id}:${category.version}:${type}`,reference:`tournament:${category.id}`,reason:`${category.name} — ${type==='TOURNAMENT_WIN'?'winner':'participation'} bonus`,metadata:{campaignId:campaign.id,categoryVersion:category.version}},p.rules);}
   }
 }
 export async function reverseTournamentAwards(tx,clubId,categoryId) {
   const rows=await tx.loyaltyLedger.findMany({where:{reference:`tournament:${categoryId}`,kind:'BONUS',account:{clubId}}});
   for(const row of rows){const account=await tx.loyaltyAccount.findUnique({where:{id:row.accountId}});await expireLots(tx,account);await reverseLedger(tx,account,row,'Tournament result publication reopened');}
+}
+
+// These helpers run inside the caller's existing club transaction so fees,
+// balances, entry state and prize publication commit or roll back together.
+export async function spendEntryPoints(tx,clubId,entry,share,actor) {
+  const program=await programFor(tx,clubId),account=await accountFor(tx,clubId,share.userId);
+  check(program.enabled&&account.status==='ACTIVE'&&account.cardStatus==='ACTIVE','LOYALTY_UNAVAILABLE','An active loyalty account and card are required for entry points payment',400);
+  const sourceKey=`entry:${entry.id}:payment:${share.userId}`;
+  const prior=await tx.loyaltyLedger.findUnique({where:{accountId_sourceKey:{accountId:account.id,sourceKey}}});
+  if(prior)return prior;
+  await expireLots(tx,account);
+  const metadata=await debit(tx,account,share.pointsCost);
+  return tx.loyaltyLedger.create({data:{accountId:account.id,kind:'TOURNAMENT_ENTRY',points:-share.pointsCost,sourceKey,reference:entry.id,reason:'Tournament entry fee',actorId:actor.id,metadata}});
+}
+
+export async function refundEntryPoints(tx,entry,reason) {
+  const shares=await tx.tournamentEntryPayment.findMany({where:{entryId:entry.id}});
+  if(!shares.some(s=>s.pointsPaid>s.pointsRefunded))return;
+  const category=await tx.tournamentCategory.findUnique({where:{id:entry.categoryId},include:{event:true}});
+  const program=await programFor(tx,category.event.clubId);
+  for(const share of shares){
+    if(share.pointsPaid<=share.pointsRefunded)continue;
+    const account=await accountFor(tx,category.event.clubId,share.userId);
+    await credit(tx,account,{points:share.pointsPaid-share.pointsRefunded,sourceKey:`entry:${entry.id}:refund:${share.userId}`,reason:`Tournament entry refunded: ${reason}`,reference:entry.id,kind:'RETURNED'},program.rules);
+    await tx.tournamentEntryPayment.update({where:{id:share.id},data:{pointsRefunded:share.pointsPaid}});
+  }
+  await tx.tournamentEntry.update({where:{id:entry.id},data:{pointsRefunded:shares.reduce((n,s)=>n+s.pointsPaid,0)}});
+}
+
+export async function creditPrizePoints(tx,clubId,userId,awardId,points,actor) {
+  const program=await programFor(tx,clubId),account=await accountFor(tx,clubId,userId);
+  check(program.enabled&&account.status==='ACTIVE','PRIZE_ACCOUNT_UNAVAILABLE','Winner must have an active loyalty account and the programme must be enabled',400);
+  return credit(tx,account,{points,sourceKey:`prize:${awardId}:${userId}`,reference:`prize:${awardId}`,reason:'Tournament placement prize',kind:'PRIZE',actorId:actor?.id},program.rules);
+}
+
+export async function reversePrizePoints(tx,clubId,awardId) {
+  const rows=await tx.loyaltyLedger.findMany({where:{reference:`prize:${awardId}`,kind:'PRIZE',account:{clubId}}});
+  for(const row of rows){const account=await tx.loyaltyAccount.findUnique({where:{id:row.accountId}});await expireLots(tx,account);await reverseLedger(tx,account,row,'Tournament prize revoked after result correction');}
 }
 
 export async function reconcileGrowthJobs(limit=50) {
